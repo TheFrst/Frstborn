@@ -20,6 +20,7 @@
   const DOME = '#dff4ff';
   const DEFAULT_MAIN = '#ff7a1a';
   const DEFAULT_GLOW = '#2ee6c5';
+  const GLOW_YELLOW = '#ffd23f';  // the soft yellow halo around every LED (fixed, so the player's colour only changes the light itself)
   const HEX_RE = /^#[0-9a-f]{6}$/i;
   const MIRROR = 'translate(200 0) scale(-1 1)';
   const FONT = 'ui-rounded, system-ui, sans-serif';
@@ -168,15 +169,15 @@
 
   function glowDot(p, c, cx, cy, r) {
     // LED glow: a blurred halo, on the lights only (no background glow)
-    mk(p, 'circle', { cx: cx, cy: cy, r: r * 2.6, fill: c.glow, stroke: 'none', opacity: 0.95, filter: c.blur });
-    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: c.glow, stroke: 'none', opacity: 0.6 });
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 2.6, fill: GLOW_YELLOW, stroke: 'none', opacity: 0.9, filter: c.blur });
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: GLOW_YELLOW, stroke: 'none', opacity: 0.7 });
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 0.55, fill: '#ffffff', 'fill-opacity': 0.85, stroke: 'none' }); // hot white core
   }
 
   function glowStrip(p, c, x, y, w, h) {
     mk(p, 'rect', { x: x - 3.5, y: y - 3.5, width: w + 7, height: h + 7, rx: Math.min(w, h) / 2 + 3.5,
-      fill: c.glow, stroke: 'none', opacity: 0.95, filter: c.blur });
+      fill: GLOW_YELLOW, stroke: 'none', opacity: 0.9, filter: c.blur });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
     const cw = Math.max(1, w - 2);
     const ch = Math.max(1, h * 0.45);
