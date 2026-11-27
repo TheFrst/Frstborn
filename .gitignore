@@ -1,0 +1,6 @@
+# Team notes stay on the PC (not published): briefs, plans, notes, reports
+CLAUDE.md
+NOTES.md
+*.md.mac-backup
+robots/*.md
+arena/*.md
