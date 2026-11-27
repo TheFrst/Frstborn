@@ -177,8 +177,9 @@
         data = null;
       }
     }
-    if (isObj(data) && data.version === 1 && Array.isArray(data.slots) && data.slots.length === SLOT_COUNT) {
-      const slots = data.slots.map(sanitizeDesign);
+    if (isObj(data) && data.version === 1 && Array.isArray(data.slots)) {
+      // Keep the valid slots: pad to SLOT_COUNT with empty ones, drop extras, reset only what is broken.
+      const slots = [0, 1, 2].map(function (i) { return i < data.slots.length ? sanitizeDesign(data.slots[i]) : null; });
       if (slots.some(Boolean)) {
         const active = Number.isInteger(data.active) && data.active >= 0 && data.active < SLOT_COUNT ? data.active : 0;
         return { store: { version: 1, active: active, slots: slots }, fresh: false };
@@ -685,8 +686,9 @@
   }
 
   function onNumberInput() {
+    // Whole numbers only: anything after a dot or comma is dropped ("7.9" becomes 7).
     const raw = ui.numberInput.value;
-    const clean = raw.replace(/[^0-9]/g, '').slice(0, 2);
+    const clean = raw.split(/[.,]/)[0].replace(/[^0-9]/g, '').slice(0, 2);
     if (clean !== raw) ui.numberInput.value = clean;
     if (clean === '') return;
     const n = parseInt(clean, 10);
