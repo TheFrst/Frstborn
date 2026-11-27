@@ -167,13 +167,13 @@
   /* ---------- LED glow ---------- */
 
   function glowDot(p, c, cx, cy, r) {
-    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.7, fill: c.glow, stroke: 'none', opacity: 0.5, filter: c.blur });
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
   }
 
   function glowStrip(p, c, x, y, w, h) {
-    mk(p, 'rect', { x: x - 1.5, y: y - 1.5, width: w + 3, height: h + 3, rx: Math.min(w, h) / 2 + 1.5,
-      fill: c.glow, stroke: 'none', opacity: 0.5, filter: c.blur });
+    mk(p, 'rect', { x: x - 1.2, y: y - 1.2, width: w + 2.4, height: h + 2.4, rx: Math.min(w, h) / 2 + 1.2,
+      fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
   }
 
@@ -217,18 +217,11 @@
   const HEAD_TOP = { optic_dome: 19, visor_block: 13, twin_lens: 6, vent_crown: 8 };
 
   function drawStage(c) {
-    const lampId = c.id + '-lamp';
-    const grad = mk(c.defs, 'radialGradient', { id: lampId, cx: 0.78, cy: 0.18, r: 0.85 });
-    mk(grad, 'stop', { offset: 0, 'stop-color': '#ff7a1a', 'stop-opacity': 0.34 });
-    mk(grad, 'stop', { offset: 0.5, 'stop-color': '#ff7a1a', 'stop-opacity': 0.1 });
-    mk(grad, 'stop', { offset: 1, 'stop-color': '#ff7a1a', 'stop-opacity': 0 });
-
     const stage = group(c.root, { stroke: 'none' });
-    mk(stage, 'rect', { x: 0, y: 0, width: 200, height: 260, fill: 'url(#' + lampId + ')' });
-    const fine = group(stage, { stroke: '#2ee6c5', 'stroke-opacity': 0.06, 'stroke-width': 1 });
+    const fine = group(stage, { stroke: '#9aa1b2', 'stroke-opacity': 0.07, 'stroke-width': 1 });
     for (let x = 10; x < 200; x += 10) mk(fine, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
     for (let y = 10; y < 260; y += 10) mk(fine, 'line', { x1: 0, y1: y, x2: 200, y2: y });
-    const major = group(stage, { stroke: '#2ee6c5', 'stroke-opacity': 0.15, 'stroke-width': 1 });
+    const major = group(stage, { stroke: '#9aa1b2', 'stroke-opacity': 0.16, 'stroke-width': 1 });
     for (let x = 50; x < 200; x += 50) mk(major, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
     for (let y = 10; y < 260; y += 50) mk(major, 'line', { x1: 0, y1: y, x2: 200, y2: y });
 
@@ -242,7 +235,7 @@
       mk(table, 'line', { x1: r2(100 + cs * 79), y1: r2(247.5 + sn * 7.5), x2: r2(100 + cs * 83), y2: r2(247.5 + sn * 7.9),
         stroke: '#9aa1b2', 'stroke-opacity': 0.45, 'stroke-width': 1 });
     }
-    const ring = mk(table, 'ellipse', { cx: 100, cy: 247.5, rx: 64, ry: 5.6, fill: 'none', stroke: '#2ee6c5', 'stroke-opacity': 0.55, 'stroke-width': 1.5 });
+    const ring = mk(table, 'ellipse', { cx: 100, cy: 247.5, rx: 64, ry: 5.6, fill: 'none', stroke: '#9aa1b2', 'stroke-opacity': 0.5, 'stroke-width': 1.5 });
     if (c.live) ring.setAttribute('class', 'sf-ring');
     mk(table, 'ellipse', { cx: 100, cy: 248, rx: 48, ry: 3.6, fill: INK, stroke: 'none', opacity: 0.5 });
     mk(table, 'ellipse', { cx: 100, cy: 247, rx: 40, ry: 3, fill: '#000000', stroke: 'none', opacity: 0.25 });
@@ -256,14 +249,14 @@
     try { cm = SF.calc(c.design).totals.height_cm; } catch (e) { cm = null; }
     const parts = c.design.parts || {};
     const top = pick(HEAD_TOP, parts.head, 'optic_dome');
-    const ruler = group(c.root, { 'data-part': 'ruler', stroke: '#2ee6c5', 'stroke-opacity': 0.55, 'stroke-width': 1, fill: 'none' });
+    const ruler = group(c.root, { 'data-part': 'ruler', stroke: '#9aa1b2', 'stroke-opacity': 0.55, 'stroke-width': 1, fill: 'none' });
     mk(ruler, 'line', { x1: 194, y1: top, x2: 194, y2: 247 });
     [top, 247].forEach(function (y) { mk(ruler, 'line', { x1: 190, y1: y, x2: 198, y2: y }); });
     for (let y = 247 - 24; y > top + 6; y -= 24) mk(ruler, 'line', { x1: 192, y1: y, x2: 196, y2: y });
     if (typeof cm === 'number') {
       const mid = (top + 247) / 2;
       const t = mk(ruler, 'text', { x: 189, y: mid, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': 8.5,
-        'font-weight': 800, fill: '#2ee6c5', 'fill-opacity': 0.8, stroke: 'none', transform: 'rotate(-90 189 ' + r2(mid) + ')' });
+        'font-weight': 800, fill: '#9aa1b2', 'fill-opacity': 0.9, stroke: 'none', transform: 'rotate(-90 189 ' + r2(mid) + ')' });
       t.setAttribute('class', 'ruler-text');
       t.textContent = cm + ' cm';
     }
