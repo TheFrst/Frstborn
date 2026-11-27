@@ -913,16 +913,6 @@ p {
 
 /* ---------- motion (classes are added by draw.js; all of it stops for reduced motion) ---------- */
 
-@keyframes sf-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-1.6px); }
-}
-
-@keyframes sf-pulse {
-  0%, 100% { opacity: 0.75; }
-  50% { opacity: 0.32; }
-}
-
 @keyframes sf-ring {
   to { stroke-dashoffset: -64; }
 }
@@ -935,14 +925,6 @@ p {
 @keyframes sf-toast {
   from { opacity: 0; transform: translate(-50%, 8px); }
   to { opacity: 1; transform: translate(-50%, 0); }
-}
-
-.sf-bob {
-  animation: sf-bob 3.2s ease-in-out infinite;
-}
-
-.sf-led {
-  animation: sf-pulse 2.4s ease-in-out infinite;
 }
 
 .sf-ring {

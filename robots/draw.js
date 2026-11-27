@@ -46,13 +46,6 @@
 
   function r2(n) { return Math.round(n * 100) / 100; }
 
-  // Keep a looping CSS animation in phase when the drawing is rebuilt (CSSOM, so the CSP is happy).
-  function phase(node, name, periodMs) {
-    node.setAttribute('class', name);
-    node.style.animationDelay = '-' + ((Date.now() % periodMs) / 1000).toFixed(3) + 's';
-    return node;
-  }
-
   function pad2(n) {
     return Number.isInteger(n) && n >= 0 && n <= 99 ? (n < 10 ? '0' : '') + n : '00';
   }
@@ -73,7 +66,21 @@
   }
 
   function group(p, attrs) { return mk(p, 'g', attrs); }
-  function rect(p, x, y, w, h, rx, fill) { return mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: rx, fill: fill }); }
+  // Machined look: corners are only slightly rounded, and big painted panels get a panel line and screws.
+  function rect(p, x, y, w, h, rx, fill) {
+    const r = Math.min(rx * 0.5, 4.5);
+    const node = mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: r, fill: fill });
+    if (typeof fill === 'string' && fill.indexOf('-main)') !== -1 && w >= 16 && h >= 12) {
+      const i = Math.min(2.4, h / 5);
+      mk(p, 'rect', { x: r2(x + i), y: r2(y + i), width: r2(w - 2 * i), height: r2(h - 2 * i), rx: r2(Math.max(0.5, r * 0.5)),
+        fill: 'none', stroke: '#000000', 'stroke-opacity': 0.28, 'stroke-width': 0.7 });
+      if (w >= 30 && h >= 18) {
+        [[x + i + 2.2, y + i + 2.2], [x + w - i - 2.2, y + i + 2.2], [x + i + 2.2, y + h - i - 2.2], [x + w - i - 2.2, y + h - i - 2.2]]
+          .forEach(function (pt) { mk(p, 'circle', { cx: r2(pt[0]), cy: r2(pt[1]), r: 0.9, fill: INK, 'fill-opacity': 0.55, stroke: 'none' }); });
+      }
+    }
+    return node;
+  }
   function circle(p, cx, cy, r, fill) { return mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: fill }); }
   function ellipse(p, cx, cy, rx, ry, fill) { return mk(p, 'ellipse', { cx: cx, cy: cy, rx: rx, ry: ry, fill: fill }); }
   function path(p, d, fill) { return mk(p, 'path', { d: d, fill: fill }); }
@@ -84,26 +91,43 @@
   }
   function rivet(p, x, y) { return flat(circle(p, x, y, 1.8, INK)); }
 
-  // A rounded bar from (x1,y1) to (x2,y2) with radius r.
+  // Cut the corners of a polygon (points as [x, y] pairs) by about cc units.
+  function chamfer(pts, cc) {
+    const out = [];
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const v = pts[i];
+      const u = pts[(i + n - 1) % n];
+      const w = pts[(i + 1) % n];
+      const tu = Math.min(0.45, cc / (Math.hypot(u[0] - v[0], u[1] - v[1]) || 1));
+      const tw = Math.min(0.45, cc / (Math.hypot(w[0] - v[0], w[1] - v[1]) || 1));
+      out.push(v[0] + (u[0] - v[0]) * tu, v[1] + (u[1] - v[1]) * tu, v[0] + (w[0] - v[0]) * tw, v[1] + (w[1] - v[1]) * tw);
+    }
+    return out;
+  }
+
+  // A machined bar from (x1,y1) to (x2,y2), half-width r, with chamfered ends.
   function cap(p, x1, y1, x2, y2, r, fill) {
     const dx = x2 - x1;
     const dy = y2 - y1;
     const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len * r;
-    const ny = dx / len * r;
-    const d = 'M' + r2(x1 + nx) + ' ' + r2(y1 + ny) +
-      'L' + r2(x2 + nx) + ' ' + r2(y2 + ny) +
-      'A' + r + ' ' + r + ' 0 0 0 ' + r2(x2 - nx) + ' ' + r2(y2 - ny) +
-      'L' + r2(x1 - nx) + ' ' + r2(y1 - ny) +
-      'A' + r + ' ' + r + ' 0 0 0 ' + r2(x1 + nx) + ' ' + r2(y1 + ny) + 'Z';
-    return path(p, d, fill);
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy * r;
+    const ny = ux * r;
+    const e = r * 0.55;
+    const ax = x1 - ux * e;
+    const ay = y1 - uy * e;
+    const bx = x2 + ux * e;
+    const by = y2 + uy * e;
+    return poly(p, chamfer([[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]], Math.min(r * 0.55, 3.2)), fill);
   }
 
   // A coil spring: dark outline under a bright steel wire.
   function spring(p, pts) {
     const points = pts.join(' ');
-    mk(p, 'polyline', { points: points, fill: 'none', stroke: INK, 'stroke-width': 8 });
-    mk(p, 'polyline', { points: points, fill: 'none', stroke: STEEL_LIGHT, 'stroke-width': 3 });
+    mk(p, 'polyline', { points: points, fill: 'none', stroke: INK, 'stroke-width': 6 });
+    mk(p, 'polyline', { points: points, fill: 'none', stroke: STEEL_LIGHT, 'stroke-width': 2.4 });
   }
 
   // A toothed gear wheel.
@@ -143,15 +167,13 @@
   /* ---------- LED glow ---------- */
 
   function glowDot(p, c, cx, cy, r) {
-    const halo = mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.9, fill: c.glow, stroke: 'none', opacity: 0.75, filter: c.blur });
-    if (c.live) phase(halo, 'sf-led', 2400);
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.7, fill: c.glow, stroke: 'none', opacity: 0.5, filter: c.blur });
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
   }
 
   function glowStrip(p, c, x, y, w, h) {
-    const halo = mk(p, 'rect', { x: x - 2, y: y - 2, width: w + 4, height: h + 4, rx: Math.min(w, h) / 2 + 2,
-      fill: c.glow, stroke: 'none', opacity: 0.75, filter: c.blur });
-    if (c.live) phase(halo, 'sf-led', 2400);
+    mk(p, 'rect', { x: x - 1.5, y: y - 1.5, width: w + 3, height: h + 3, rx: Math.min(w, h) / 2 + 1.5,
+      fill: c.glow, stroke: 'none', opacity: 0.5, filter: c.blur });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
   }
 
@@ -168,8 +190,15 @@
     const id = 'sf-art-' + (++uid);
     const defs = mk(svg, 'defs');
     const filter = mk(defs, 'filter', { id: id + '-glow', filterUnits: 'userSpaceOnUse', x: -60, y: -60, width: 320, height: 380 });
-    mk(filter, 'feGaussianBlur', { stdDeviation: 2.4 });
-    const root = group(svg, { stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    mk(filter, 'feGaussianBlur', { stdDeviation: 1.7 });
+    const bevel = mk(defs, 'filter', { id: id + '-bevel', filterUnits: 'userSpaceOnUse', x: -20, y: -20, width: 260, height: 320 });
+    mk(bevel, 'feColorMatrix', { in: 'SourceGraphic', type: 'matrix', result: 'lum',
+      values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.33 0.59 0.11 0 0' });
+    mk(bevel, 'feGaussianBlur', { in: 'lum', stdDeviation: 0.8, result: 'height' });
+    const light = mk(bevel, 'feDiffuseLighting', { in: 'height', surfaceScale: 2.6, diffuseConstant: 1, 'lighting-color': '#ffffff', result: 'lit' });
+    mk(light, 'feDistantLight', { azimuth: 225, elevation: 58 });
+    mk(bevel, 'feComposite', { in: 'SourceGraphic', in2: 'lit', operator: 'arithmetic', k1: 1.28, k2: 0, k3: 0, k4: 0 });
+    const root = group(svg, { stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
     const d = design || {};
     const paint = d.paint || {};
     const main = HEX_RE.test(paint.main) ? paint.main : DEFAULT_MAIN;
@@ -179,7 +208,7 @@
     mk(paintGrad, 'stop', { offset: 0, 'stop-color': tint(main, 0.3) });
     mk(paintGrad, 'stop', { offset: 0.45, 'stop-color': main });
     mk(paintGrad, 'stop', { offset: 1, 'stop-color': shade(main, 0.82) });
-    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)', live: svg.id === 'robot-view',
+    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)', bevel: 'url(#' + id + '-bevel)', live: svg.id === 'robot-view',
       main: 'url(#' + id + '-main)', dark: shade(main, 0.75), glow: glow, design: d };
   }
 
@@ -245,11 +274,14 @@
   const HEADS = {
     optic_dome: function (p, c) {
       rect(p, 93, 56, 14, 14, 3, TRIM);                        // neck
-      rect(p, 78, 25, 44, 25, 10, c.main);                     // camera housing
-      circle(p, 90, 37, 6.5, GLASS);                           // stereo cameras
-      glowDot(p, c, 90, 37, 2.8);
-      circle(p, 110, 37, 6.5, GLASS);
-      glowDot(p, c, 110, 37, 2.8);
+      rect(p, 76, 25, 48, 25, 6, c.main);                      // camera housing
+      rect(p, 80, 30, 40, 13, 3, GLASS);                       // sensor bar
+      [90, 110].forEach(function (x) {                         // stereo lens ports
+        circle(p, x, 36.5, 5, TRIM_DARK);
+        circle(p, x, 36.5, 3.4, GLASS);
+        glowDot(p, c, x, 36.5, 1.7);
+      });
+      seam(p, 100, 31, 100, 42, TRIM_DARK, 1.2);
       mk(p, 'path', { d: 'M70 50A30 30 0 0 1 130 50Z', fill: DOME, 'fill-opacity': 0.24 }); // polycarbonate dome
       mk(p, 'path', { d: 'M79 39A22 22 0 0 1 92 27', fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.6, 'stroke-width': 3 });
       rect(p, 68, 47, 64, 15, 7.5, c.dark);                    // collar
@@ -283,10 +315,11 @@
       rect(p, 126, 26, 10, 12, 3, TRIM_DARK);
       [92, 97.5, 103].forEach(function (x) { flat(rect(p, x - 1.25, 46, 2.5, 4.5, 1.2, INK)); }); // speaker slots
       [86, 114].forEach(function (x) {                         // zoom lenses
-        circle(p, x, 32, 13, TRIM);
-        circle(p, x, 32, 9, GLASS);
-        glowDot(p, c, x, 32, 4.2);
-        flat(circle(p, x - 3, 29, 1.4, '#ffffff'));
+        circle(p, x, 32, 11, TRIM);
+        circle(p, x, 32, 8, GLASS);
+        circle(p, x, 32, 5.2, TRIM_DARK);
+        glowDot(p, c, x, 32, 2.6);
+        flat(circle(p, x - 2.6, 29.2, 1, '#ffffff'));
       });
     },
 
@@ -320,11 +353,13 @@
       draw: function (p, c) {
         rect(p, 70, 143, 60, 17, 5, TRIM_DARK);                // pelvis
         rect(p, 50, 77, 100, 14, 7, TRIM);                     // shoulder yoke
-        path(p, 'M68 74C54 96 54 134 68 156L132 156C146 134 146 96 132 74Z', c.main); // round barrel
-        seam(p, 84, 92, 84, 139, c.dark, 3);                   // staves
-        seam(p, 116, 92, 116, 139, c.dark, 3);
-        rect(p, 63, 81, 74, 8, 4, TRIM);                       // hoops
-        rect(p, 63, 141, 74, 8, 4, TRIM);
+        poly(p, [66, 74, 134, 74, 144, 88, 144, 138, 134, 156, 66, 156, 56, 138, 56, 88], c.main); // armoured torso
+        seam(p, 84, 92, 84, 139, c.dark, 1.6);                 // panel joints
+        seam(p, 116, 92, 116, 139, c.dark, 1.6);
+        rect(p, 62, 81, 76, 6, 2, TRIM);                       // shoulder strap
+        rect(p, 62, 143, 76, 6, 2, TRIM);                      // belt strap
+        [62, 68, 74].forEach(function (y) { flat(rect(p, 124, y + 28, 14, 2, 1, INK)); }); // side vents
+        [62, 68, 74].forEach(function (y) { flat(rect(p, 62, y + 28, 14, 2, 1, INK)); });
         chestLight(p, c, 100, 100);
       }
     },
@@ -506,7 +541,7 @@
     const s = arm.hand || 1;
     const h = s === 1 ? p : group(p, {
       transform: 'translate(32 176) scale(' + s + ') translate(-32 -176)',
-      'stroke-width': r2(3 / s)
+      'stroke-width': r2(1.6 / s)
     });
     rect(h, 24, 158, 16, 9, 3, TRIM_DARK);                     // wrist cuff
     const gloves = gear.indexOf('weighted_gloves') !== -1;
@@ -671,8 +706,7 @@
     const body = pick(BODIES, parts.body, 'barrel_frame');
 
     drawStage(c);
-    const robot = group(c.root, { 'data-part': 'robot' });
-    if (c.live) phase(robot, 'sf-bob', 3200);
+    const robot = group(c.root, { 'data-part': 'robot', filter: c.bevel });
 
     drawLegs(group(robot, { 'data-part': 'legs' }), c, pick(LEGS, parts.legs, 'stride_legs'));
     drawArm(group(robot, { 'data-part': 'arm-back', transform: MIRROR }), c, parts.arms, gear, false);
@@ -696,7 +730,7 @@
 
   SF.drawPart = function (svg, slot, id, design) {
     const c = begin(svg, design, PART_VIEWS[slot] || '0 0 200 260');
-    const g = c.root;
+    const g = group(c.root, { filter: c.bevel });
     if (slot === 'head') {
       pick(HEADS, id, 'optic_dome')(g, c);
     } else if (slot === 'body') {
@@ -723,7 +757,7 @@
   SF.drawGear = function (svg, id, design) {
     const card = pick(GEAR_CARDS, id, 'steel_knuckle_caps');
     const c = begin(svg, design, card.view);
-    card.draw(c.root, c);
+    card.draw(group(c.root, { filter: c.bevel }), c);
   };
 
   SF.hexPath = hexPath;
