@@ -167,14 +167,16 @@
   /* ---------- LED glow ---------- */
 
   function glowDot(p, c, cx, cy, r) {
-    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
+    // LED glow: a blurred halo, on the lights only (no background glow)
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 2.6, fill: c.glow, stroke: 'none', opacity: 0.95, filter: c.blur });
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: c.glow, stroke: 'none', opacity: 0.6 });
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 0.55, fill: '#ffffff', 'fill-opacity': 0.85, stroke: 'none' }); // hot white core
   }
 
   function glowStrip(p, c, x, y, w, h) {
-    mk(p, 'rect', { x: x - 1.2, y: y - 1.2, width: w + 2.4, height: h + 2.4, rx: Math.min(w, h) / 2 + 1.2,
-      fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
+    mk(p, 'rect', { x: x - 3.5, y: y - 3.5, width: w + 7, height: h + 7, rx: Math.min(w, h) / 2 + 3.5,
+      fill: c.glow, stroke: 'none', opacity: 0.95, filter: c.blur });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
     const cw = Math.max(1, w - 2);
     const ch = Math.max(1, h * 0.45);
@@ -194,7 +196,7 @@
     const id = 'sf-art-' + (++uid);
     const defs = mk(svg, 'defs');
     const filter = mk(defs, 'filter', { id: id + '-glow', filterUnits: 'userSpaceOnUse', x: -60, y: -60, width: 320, height: 380 });
-    mk(filter, 'feGaussianBlur', { stdDeviation: 1.7 });
+    mk(filter, 'feGaussianBlur', { stdDeviation: 2.6 });
     const bevel = mk(defs, 'filter', { id: id + '-bevel', filterUnits: 'userSpaceOnUse', x: -20, y: -20, width: 260, height: 320 });
     mk(bevel, 'feColorMatrix', { in: 'SourceGraphic', type: 'matrix', result: 'lum',
       values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.33 0.59 0.11 0 0' });
