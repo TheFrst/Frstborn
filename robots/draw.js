@@ -169,12 +169,16 @@
   function glowDot(p, c, cx, cy, r) {
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
+    mk(p, 'circle', { cx: cx, cy: cy, r: r * 0.55, fill: '#ffffff', 'fill-opacity': 0.85, stroke: 'none' }); // hot white core
   }
 
   function glowStrip(p, c, x, y, w, h) {
     mk(p, 'rect', { x: x - 1.2, y: y - 1.2, width: w + 2.4, height: h + 2.4, rx: Math.min(w, h) / 2 + 1.2,
       fill: 'none', stroke: c.glow, 'stroke-width': 0.7, 'stroke-opacity': 0.55 });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
+    const cw = Math.max(1, w - 2);
+    const ch = Math.max(1, h * 0.45);
+    mk(p, 'rect', { x: x + 1, y: y + (h - ch) / 2, width: cw, height: ch, rx: ch / 2, fill: '#ffffff', 'fill-opacity': 0.8, stroke: 'none' }); // hot white core
   }
 
   function chestLight(p, c, cx, cy) {
