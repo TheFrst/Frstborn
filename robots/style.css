@@ -14,6 +14,9 @@
   --yellow: #f2c230;
   --ink: #1b1f2a;
   --chip: #2a2f3c;
+  --orange-hi: #ffa24d;
+  --pit: rgba(46, 230, 197, 0.25);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
 
@@ -36,7 +39,7 @@ body {
   color: var(--text);
   font-family: ui-rounded, system-ui, sans-serif;
   font-size: 16px;
-  line-height: 1.35;
+  line-height: 1.4;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -146,10 +149,11 @@ p {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 12px 14px;
+  padding: 12px 14px 16px;
   background: var(--panel-deep);
   border: 1px solid var(--border);
   border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .robot-view {
@@ -190,8 +194,8 @@ p {
 }
 
 .sf-badge-label {
-  font-size: 8px;
-  font-weight: 900;
+  font-size: 9px;
+  font-weight: 800;
   letter-spacing: 0.12em;
   color: var(--muted);
   white-space: nowrap;
@@ -214,27 +218,30 @@ p {
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--chip);
+  box-shadow: inset 0 0 0 1px rgba(46, 230, 197, 0.28);
   color: var(--teal);
   font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-weight: 800;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
 .class-chip.is-heavyweight {
   color: var(--orange);
+  box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.3);
 }
 
 .class-chip.is-over_limit {
   color: var(--red);
+  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.4);
 }
 
 /* ---------- stat bars ---------- */
 
 .stats {
   display: grid;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 9px;
+  padding: 14px 16px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -242,15 +249,15 @@ p {
 
 .stat {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr) 18px;
+  grid-template-columns: 66px minmax(0, 1fr) 20px;
   align-items: center;
   gap: 10px;
 }
 
 .stat-label {
   font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -262,18 +269,28 @@ p {
 }
 
 .pip {
-  height: 14px;
-  border-radius: 4px;
-  background: var(--border);
+  height: 16px;
+  border-radius: 5px;
+  background: #151922;
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  transition: background-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
+.pip:nth-child(2) { transition-delay: 30ms; }
+.pip:nth-child(3) { transition-delay: 60ms; }
+.pip:nth-child(4) { transition-delay: 90ms; }
+.pip:nth-child(5) { transition-delay: 120ms; }
+
 .pip.is-on {
-  background: var(--orange);
+  background: linear-gradient(180deg, var(--orange-hi), var(--orange) 55%, #e2650c);
+  box-shadow: 0 0 8px rgba(255, 122, 26, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .stat-value {
   text-align: right;
+  font-size: 18px;
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- build check ---------- */
@@ -287,7 +304,8 @@ p {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 14px;
-  font-weight: 900;
+  font-weight: 800;
+  line-height: 1.25;
 }
 
 .check-icon {
@@ -337,6 +355,7 @@ p {
 }
 
 .tab {
+  position: relative;
   min-height: 48px;
   padding: 0 4px;
   border-radius: 12px;
@@ -344,25 +363,46 @@ p {
   background: var(--panel);
   color: var(--muted);
   font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.08s;
+}
+
+.tab:active {
+  transform: translateY(2px);
 }
 
 .tab[aria-selected="true"] {
-  background: var(--orange);
+  background: #2a2117;
   border-color: var(--orange);
-  color: var(--bg);
+  color: var(--text);
+}
+
+.tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: -2px;
+  height: 4px;
+  border-radius: 3px 3px 0 0;
+  background: var(--orange);
 }
 
 /* ---------- panel ---------- */
 
 .panel {
   min-width: 0;
-  padding: 12px;
+  padding: 14px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.panel > * {
+  animation: sf-rise 0.16s var(--ease) both;
 }
 
 .panel-head {
@@ -374,23 +414,23 @@ p {
 }
 
 .panel-title {
-  font-size: 15px;
-  font-weight: 900;
+  font-size: 14px;
+  font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .panel-note {
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--muted);
   text-align: right;
 }
 
 .panel-sub {
-  margin: 14px 0 8px;
+  margin: 16px 0 8px;
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -421,6 +461,7 @@ p {
 }
 
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -431,25 +472,47 @@ p {
   border-radius: 14px;
   background: var(--panel-deep);
   text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.08s;
+}
+
+.card:active {
+  transform: translateY(2px);
 }
 
 .card-row .card {
-  flex: 0 0 148px;
+  flex: 0 0 158px;
   scroll-snap-align: start;
 }
 
 .card.is-picked {
-  border-color: var(--orange);
-  box-shadow: 0 0 0 2px rgba(255, 122, 26, 0.25);
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px var(--pit);
+}
+
+.card.is-picked::after {
+  content: "Fitted";
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--teal);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .card-art {
   display: block;
   width: 100%;
-  height: 88px;
+  height: 104px;
   margin-bottom: 4px;
   border-radius: 10px;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, #2b313e 1.2px, transparent 1.7px);
+  background-size: 12px 12px;
 }
 
 .card-name {
@@ -459,13 +522,14 @@ p {
 }
 
 .card-meta {
-  font-size: 12.5px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .card-meta-sub {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -477,11 +541,11 @@ p {
 }
 
 .chip {
-  padding: 3px 7px;
+  padding: 3px 8px;
   border-radius: 8px;
   background: var(--chip);
-  font-size: 10.5px;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 800;
   letter-spacing: 0.03em;
   line-height: 1.2;
   text-transform: uppercase;
@@ -519,8 +583,8 @@ p {
   border-radius: 12px;
   background: transparent;
   color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1.2;
   text-align: center;
 }
@@ -538,7 +602,7 @@ p {
 }
 
 .swatch.is-picked .swatch-dot {
-  outline: 3px solid var(--orange);
+  outline: 3px solid var(--teal);
   outline-offset: 3px;
 }
 
@@ -561,9 +625,9 @@ p {
 }
 
 .readout-label {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -595,7 +659,7 @@ p {
 
 .tune-name {
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -656,8 +720,8 @@ p {
   display: flex;
   justify-content: space-between;
   margin-top: -6px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
@@ -683,7 +747,7 @@ p {
 
 .spec-list dt {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
@@ -714,8 +778,8 @@ p {
 
 .fitted-slot {
   grid-row: span 3;
-  font-size: 11px;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
@@ -733,7 +797,7 @@ p {
 }
 
 .fitted-blurb {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -767,9 +831,9 @@ p {
 }
 
 .field-label {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -835,6 +899,7 @@ p {
   font-weight: 900;
   text-align: center;
   transform: translateX(-50%);
+  animation: sf-toast 0.22s var(--ease) both;
 }
 
 .toast.is-bad {
@@ -844,6 +909,170 @@ p {
 
 .toast[hidden] {
   display: none;
+}
+
+/* ---------- motion (classes are added by draw.js; all of it stops for reduced motion) ---------- */
+
+@keyframes sf-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.6px); }
+}
+
+@keyframes sf-pulse {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 0.32; }
+}
+
+@keyframes sf-ring {
+  to { stroke-dashoffset: -64; }
+}
+
+@keyframes sf-rise {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes sf-toast {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.sf-bob {
+  animation: sf-bob 3.2s ease-in-out infinite;
+}
+
+.sf-led {
+  animation: sf-pulse 2.4s ease-in-out infinite;
+}
+
+.sf-ring {
+  stroke-dasharray: 5 11;
+  animation: sf-ring 9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
+
+/* ---------- phones: the robot stays on screen as a compact pit board ---------- */
+
+@media (max-width: 859px) {
+  .showroom {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    grid-template-columns: 148px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: 8px 10px;
+    margin: 0 -16px;
+    padding: 8px 16px 12px;
+    background: var(--bg);
+    box-shadow: 0 10px 14px -10px rgba(0, 0, 0, 0.75);
+  }
+
+  .app:has(.input:focus) .showroom {
+    position: static;
+  }
+
+  .stage {
+    display: contents;
+  }
+
+  .robot-view {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 100%;
+    max-width: none;
+    padding: 2px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+
+  .identity {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    gap: 8px;
+    align-self: center;
+  }
+
+  .sf-badge-art {
+    width: 42px;
+    height: 42px;
+  }
+
+  .sf-badge-label {
+    display: none;
+  }
+
+  .robot-name {
+    font-size: 18px;
+  }
+
+  .class-chip {
+    margin-top: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .stats {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 6px;
+    padding: 10px;
+    align-self: start;
+  }
+
+  .stat {
+    grid-template-columns: 52px minmax(0, 1fr) 14px;
+    gap: 6px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+
+  .pips {
+    gap: 3px;
+  }
+
+  .pip {
+    height: 11px;
+    border-radius: 3px;
+  }
+
+  .stat-value {
+    font-size: 14px;
+  }
+
+  .check {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: start;
+    min-height: 36px;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .check-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 12px;
+  }
+
+  .ruler-text {
+    display: none;
+  }
 }
 
 /* ---------- wider screens ---------- */
@@ -875,17 +1104,43 @@ p {
     top: 12px;
   }
 
+  /* never taller than the screen: leave room for the stats, the check line and the bottom bar */
   .robot-view {
-    width: 100%;
-    max-width: 250px;
+    width: max(150px, min(100%, 260px, calc((100vh - 440px) * 0.77)));
+    max-width: none;
   }
 
+  /* the name/save bar sits under the part picker only, so it never covers the preview column */
   .bottombar {
     justify-content: flex-end;
+    margin-left: 360px;
   }
 
   .field-name {
     flex: 0 1 320px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    grid-template-columns: 380px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .bottombar {
+    margin-left: 404px;
+  }
+
+  .robot-view {
+    width: max(150px, min(100%, 320px, calc((100vh - 440px) * 0.77)));
+  }
+
+  .panel {
+    padding: 20px;
+  }
+
+  .card-art {
+    height: 116px;
   }
 }
 

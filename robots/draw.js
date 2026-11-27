@@ -35,7 +35,23 @@
     }).join('');
   }
 
+  // Mix a #rrggbb colour toward white (t 0..1).
+  function tint(hex, t) {
+    const n = parseInt(hex.slice(1), 16);
+    return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (v) {
+      const c = Math.round(v + (255 - v) * t);
+      return (c < 16 ? '0' : '') + c.toString(16);
+    }).join('');
+  }
+
   function r2(n) { return Math.round(n * 100) / 100; }
+
+  // Keep a looping CSS animation in phase when the drawing is rebuilt (CSSOM, so the CSP is happy).
+  function phase(node, name, periodMs) {
+    node.setAttribute('class', name);
+    node.style.animationDelay = '-' + ((Date.now() % periodMs) / 1000).toFixed(3) + 's';
+    return node;
+  }
 
   function pad2(n) {
     return Number.isInteger(n) && n >= 0 && n <= 99 ? (n < 10 ? '0' : '') + n : '00';
@@ -127,13 +143,15 @@
   /* ---------- LED glow ---------- */
 
   function glowDot(p, c, cx, cy, r) {
-    mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.9, fill: c.glow, stroke: 'none', opacity: 0.75, filter: c.blur });
+    const halo = mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.9, fill: c.glow, stroke: 'none', opacity: 0.75, filter: c.blur });
+    if (c.live) phase(halo, 'sf-led', 2400);
     mk(p, 'circle', { cx: cx, cy: cy, r: r, fill: c.glow, stroke: 'none' });
   }
 
   function glowStrip(p, c, x, y, w, h) {
-    mk(p, 'rect', { x: x - 2, y: y - 2, width: w + 4, height: h + 4, rx: Math.min(w, h) / 2 + 2,
+    const halo = mk(p, 'rect', { x: x - 2, y: y - 2, width: w + 4, height: h + 4, rx: Math.min(w, h) / 2 + 2,
       fill: c.glow, stroke: 'none', opacity: 0.75, filter: c.blur });
+    if (c.live) phase(halo, 'sf-led', 2400);
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
   }
 
@@ -156,30 +174,70 @@
     const paint = d.paint || {};
     const main = HEX_RE.test(paint.main) ? paint.main : DEFAULT_MAIN;
     const glow = HEX_RE.test(paint.glow) ? paint.glow : DEFAULT_GLOW;
-    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)',
-      main: main, dark: shade(main, 0.75), glow: glow, design: d };
+    // Painted panels get a soft light-to-shadow gradient, so the metal is not one flat colour.
+    const paintGrad = mk(defs, 'linearGradient', { id: id + '-main', x1: 0, y1: 0, x2: 0.8, y2: 1 });
+    mk(paintGrad, 'stop', { offset: 0, 'stop-color': tint(main, 0.3) });
+    mk(paintGrad, 'stop', { offset: 0.45, 'stop-color': main });
+    mk(paintGrad, 'stop', { offset: 1, 'stop-color': shade(main, 0.82) });
+    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)', live: svg.id === 'robot-view',
+      main: 'url(#' + id + '-main)', dark: shade(main, 0.75), glow: glow, design: d };
   }
 
   /* ---------- workshop stage: lamp glow, blueprint grid, turntable ---------- */
 
+  const HEAD_TOP = { optic_dome: 19, visor_block: 13, twin_lens: 6, vent_crown: 8 };
+
   function drawStage(c) {
     const lampId = c.id + '-lamp';
-    const grad = mk(c.defs, 'radialGradient', { id: lampId, cx: 0.5, cy: 0.42, r: 0.55 });
-    mk(grad, 'stop', { offset: 0, 'stop-color': '#ff7a1a', 'stop-opacity': 0.32 });
-    mk(grad, 'stop', { offset: 0.55, 'stop-color': '#ff7a1a', 'stop-opacity': 0.1 });
+    const grad = mk(c.defs, 'radialGradient', { id: lampId, cx: 0.78, cy: 0.18, r: 0.85 });
+    mk(grad, 'stop', { offset: 0, 'stop-color': '#ff7a1a', 'stop-opacity': 0.34 });
+    mk(grad, 'stop', { offset: 0.5, 'stop-color': '#ff7a1a', 'stop-opacity': 0.1 });
     mk(grad, 'stop', { offset: 1, 'stop-color': '#ff7a1a', 'stop-opacity': 0 });
 
     const stage = group(c.root, { stroke: 'none' });
     mk(stage, 'rect', { x: 0, y: 0, width: 200, height: 260, fill: 'url(#' + lampId + ')' });
-    const grid = group(stage, { stroke: '#2ee6c5', 'stroke-opacity': 0.1, 'stroke-width': 1 });
-    for (let x = 10; x < 200; x += 20) mk(grid, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
-    for (let y = 10; y < 260; y += 20) mk(grid, 'line', { x1: 0, y1: y, x2: 200, y2: y });
+    const fine = group(stage, { stroke: '#2ee6c5', 'stroke-opacity': 0.06, 'stroke-width': 1 });
+    for (let x = 10; x < 200; x += 10) mk(fine, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
+    for (let y = 10; y < 260; y += 10) mk(fine, 'line', { x1: 0, y1: y, x2: 200, y2: y });
+    const major = group(stage, { stroke: '#2ee6c5', 'stroke-opacity': 0.15, 'stroke-width': 1 });
+    for (let x = 50; x < 200; x += 50) mk(major, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
+    for (let y = 10; y < 260; y += 50) mk(major, 'line', { x1: 0, y1: y, x2: 200, y2: y });
 
     const table = group(c.root, { 'data-part': 'turntable' });
     ellipse(table, 100, 250.5, 84, 8, '#191c24');
     ellipse(table, 100, 247.5, 84, 8, '#2a303c');
-    mk(table, 'ellipse', { cx: 100, cy: 247.5, rx: 64, ry: 5.6, fill: 'none', stroke: '#2ee6c5', 'stroke-opacity': 0.5, 'stroke-width': 1.5 });
+    for (let i = 0; i <= 16; i++) {                              // dial ticks on the front rim
+      const a = Math.PI * i / 16;
+      const cs = Math.cos(a);
+      const sn = Math.sin(a);
+      mk(table, 'line', { x1: r2(100 + cs * 79), y1: r2(247.5 + sn * 7.5), x2: r2(100 + cs * 83), y2: r2(247.5 + sn * 7.9),
+        stroke: '#9aa1b2', 'stroke-opacity': 0.45, 'stroke-width': 1 });
+    }
+    const ring = mk(table, 'ellipse', { cx: 100, cy: 247.5, rx: 64, ry: 5.6, fill: 'none', stroke: '#2ee6c5', 'stroke-opacity': 0.55, 'stroke-width': 1.5 });
+    if (c.live) ring.setAttribute('class', 'sf-ring');
     mk(table, 'ellipse', { cx: 100, cy: 248, rx: 48, ry: 3.6, fill: INK, stroke: 'none', opacity: 0.5 });
+    mk(table, 'ellipse', { cx: 100, cy: 247, rx: 40, ry: 3, fill: '#000000', stroke: 'none', opacity: 0.25 });
+
+    if (c.live) drawRuler(c);
+  }
+
+  // A height gauge down the right edge, labelled with the real height from SF.calc.
+  function drawRuler(c) {
+    let cm = null;
+    try { cm = SF.calc(c.design).totals.height_cm; } catch (e) { cm = null; }
+    const parts = c.design.parts || {};
+    const top = pick(HEAD_TOP, parts.head, 'optic_dome');
+    const ruler = group(c.root, { 'data-part': 'ruler', stroke: '#2ee6c5', 'stroke-opacity': 0.55, 'stroke-width': 1, fill: 'none' });
+    mk(ruler, 'line', { x1: 194, y1: top, x2: 194, y2: 247 });
+    [top, 247].forEach(function (y) { mk(ruler, 'line', { x1: 190, y1: y, x2: 198, y2: y }); });
+    for (let y = 247 - 24; y > top + 6; y -= 24) mk(ruler, 'line', { x1: 192, y1: y, x2: 196, y2: y });
+    if (typeof cm === 'number') {
+      const mid = (top + 247) / 2;
+      const t = mk(ruler, 'text', { x: 189, y: mid, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': 8.5,
+        'font-weight': 800, fill: '#2ee6c5', 'fill-opacity': 0.8, stroke: 'none', transform: 'rotate(-90 189 ' + r2(mid) + ')' });
+      t.setAttribute('class', 'ruler-text');
+      t.textContent = cm + ' cm';
+    }
   }
 
   /* ---------- heads (box 60,8 80x62, neck at 100,70) ---------- */
@@ -197,6 +255,8 @@
       rect(p, 68, 47, 64, 15, 7.5, c.dark);                    // collar
       rect(p, 73, 51.5, 54, 6, 3, GLASS);
       glowStrip(p, c, 75, 53, 50, 3);                          // LED ring
+      rivet(p, 71.5, 54.5);
+      rivet(p, 128.5, 54.5);
     },
 
     visor_block: function (p, c) {
@@ -205,6 +265,7 @@
       rect(p, 66, 21, 68, 10, 3, TRIM);                        // armoured brow
       rivet(p, 72, 26);
       rivet(p, 128, 26);
+      [84, 92, 100, 108, 116].forEach(function (x) { seam(p, x, 22.5, x - 4, 29.5, INK, 1.5); }); // brow stencil
       rect(p, 73, 34, 54, 10, 3, GLASS);                       // visor slit
       glowStrip(p, c, 77, 37.5, 46, 3);
       path(p, 'M74 48L126 48L120 63L80 63Z', TRIM);             // jaw guard
@@ -214,6 +275,8 @@
     twin_lens: function (p, c) {
       rect(p, 96, 44, 8, 26, 3, TRIM);                         // slim neck
       rect(p, 91, 61, 18, 7, 3, TRIM_DARK);
+      seam(p, 100, 13, 100, 8, TRIM, 2);                       // antenna
+      glowDot(p, c, 100, 7, 1.6);
       rect(p, 94, 13, 12, 10, 3, c.dark);                      // zoom motor
       rect(p, 71, 19, 58, 34, 10, c.main);                     // head plate
       rect(p, 64, 26, 10, 12, 3, TRIM_DARK);                   // lens motors
@@ -388,6 +451,8 @@
 
   function drawFist(p) {
     rect(p, 21, 165, 22, 21, 6, TRIM);
+    const pad = flat(rect(p, 23.5, 167, 17, 4, 2, STEEL_LIGHT));    // knuckle pad
+    pad.setAttribute('fill-opacity', 0.6);
     seam(p, 28, 177, 28, 184, INK, 2);
     seam(p, 36, 177, 36, 184, INK, 2);
   }
@@ -473,6 +538,7 @@
         rect(p, 71, 229, 14, 7, 2, TRIM);                      // ankle
         rect(p, 57, 232, 40, 9, 4, c.dark);                    // foot
         rect(p, 54, 239, 45, 9, 4, RUBBER);                    // wide rubber sole
+        for (let x = 60; x < 96; x += 6) flat(rect(p, x, 243, 2.4, 5, 1, INK)); // tread
       }
     },
 
@@ -522,13 +588,23 @@
         circle(p, 80, 205, 5, TRIM);                           // knee
         circle(p, 78, 238, 4, TRIM);                           // ankle
         poly(p, [67, 248, 70, 241, 86, 241, 92, 248], c.dark); // small foot
+        flat(rect(p, 68, 245.5, 23, 2.5, 1, RUBBER));          // toe pad
       }
     }
   };
 
+  // A short dark hydraulic hose at each hip, so the legs look plumbed in.
+  function hipHose(p) {
+    const d = 'M85 161Q93 166 87 174';
+    mk(p, 'path', { d: d, fill: 'none', stroke: INK, 'stroke-width': 5.5 });
+    mk(p, 'path', { d: d, fill: 'none', stroke: CARBON, 'stroke-width': 2.5 });
+  }
+
   function drawLegs(p, c, legs) {
     legs.draw(p, c);
-    legs.draw(group(p, { transform: MIRROR }), c);
+    const mirrored = group(p, { transform: MIRROR });
+    legs.draw(mirrored, c);
+    if (!legs.after) { hipHose(p); hipHose(mirrored); }
     if (legs.after) legs.after(p, c);
   }
 
@@ -596,6 +672,7 @@
 
     drawStage(c);
     const robot = group(c.root, { 'data-part': 'robot' });
+    if (c.live) phase(robot, 'sf-bob', 3200);
 
     drawLegs(group(robot, { 'data-part': 'legs' }), c, pick(LEGS, parts.legs, 'stride_legs'));
     drawArm(group(robot, { 'data-part': 'arm-back', transform: MIRROR }), c, parts.arms, gear, false);
