@@ -47,6 +47,23 @@
 
   function r2(n) { return Math.round(n * 100) / 100; }
 
+  // Hue (degrees) and saturation (0..1) of a #rrggbb colour.
+  function hueSat(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = ((n >> 16) & 255) / 255;
+    const g = ((n >> 8) & 255) / 255;
+    const b = (n & 255) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    if (!d) return [0, 0];
+    const l = (max + min) / 2;
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+    return [h, d / (1 - Math.abs(2 * l - 1))];
+  }
+
   function pad2(n) {
     return Number.isInteger(n) && n >= 0 && n <= 99 ? (n < 10 ? '0' : '') + n : '00';
   }
@@ -167,7 +184,8 @@
 
   /* ---------- LED glow ---------- */
 
-  function glowDot(p, c, cx, cy, r) {
+  function glowDot(parent, c, cx, cy, r) {
+    const p = group(parent, { 'data-live': 1 });
     // LED glow: a blurred halo, on the lights only (no background glow)
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 2.6, fill: GLOW_YELLOW, stroke: 'none', opacity: 0.9, filter: c.blur });
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 1.5, fill: GLOW_YELLOW, stroke: 'none', opacity: 0.7 });
@@ -175,7 +193,8 @@
     mk(p, 'circle', { cx: cx, cy: cy, r: r * 0.55, fill: '#ffffff', 'fill-opacity': 0.85, stroke: 'none' }); // hot white core
   }
 
-  function glowStrip(p, c, x, y, w, h) {
+  function glowStrip(parent, c, x, y, w, h) {
+    const p = group(parent, { 'data-live': 1 });
     mk(p, 'rect', { x: x - 3.5, y: y - 3.5, width: w + 7, height: h + 7, rx: Math.min(w, h) / 2 + 3.5,
       fill: GLOW_YELLOW, stroke: 'none', opacity: 0.9, filter: c.blur });
     mk(p, 'rect', { x: x, y: y, width: w, height: h, rx: Math.min(w, h) / 2, fill: c.glow, stroke: 'none' });
@@ -215,7 +234,16 @@
     mk(paintGrad, 'stop', { offset: 0, 'stop-color': tint(main, 0.3) });
     mk(paintGrad, 'stop', { offset: 0.45, 'stop-color': main });
     mk(paintGrad, 'stop', { offset: 1, 'stop-color': shade(main, 0.82) });
-    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)', bevel: 'url(#' + id + '-bevel)', live: svg.id === 'robot-view',
+    // Part pictures are painted Forge Orange; any other paint is a hue shift of the picture (greys stay grey).
+    let tintRef = null;
+    if (main.toLowerCase() !== DEFAULT_MAIN) {
+      const hs = hueSat(main);
+      const tf = mk(defs, 'filter', { id: id + '-tint', 'color-interpolation-filters': 'sRGB' });
+      mk(tf, 'feColorMatrix', { type: 'hueRotate', values: r2(hs[0] - ART_HUE) });
+      mk(tf, 'feColorMatrix', { type: 'saturate', values: r2(Math.min(1.15, hs[1])) });
+      tintRef = 'url(#' + id + '-tint)';
+    }
+    return { svg: svg, defs: defs, root: root, id: id, blur: 'url(#' + id + '-glow)', bevel: 'url(#' + id + '-bevel)', tint: tintRef, live: svg.id === 'robot-view',
       main: 'url(#' + id + '-main)', dark: shade(main, 0.75), glow: glow, design: d };
   }
 
@@ -268,6 +296,44 @@
       t.setAttribute('class', 'ruler-text');
       t.textContent = cm + ' cm';
     }
+  }
+
+  /* ---------- realistic part pictures ---------- */
+  // A part listed here has a realistic cut-out picture at img/parts/<slot>-<id>.webp. The four numbers are the
+  // box it fills in the 200x260 drawing (x, y, width, height). Parts not listed are drawn in code as before.
+  const ART = {
+    head: { optic_dome: [67, 19, 66, 52] },
+    body: { barrel_frame: [49, 69, 102, 92] },
+    arms: { spring_arms: [20, 77, 39, 110] },
+    legs: { stride_legs: [66, 159, 68, 90] }
+  };
+  const ART_HUE = 25;
+
+  function own(table, key) { return Object.prototype.hasOwnProperty.call(table, key); }
+  function idOf(table, key, fallback) { return own(table, key) ? key : fallback; }
+  function artBox(slot, id) { return own(ART[slot], id) ? ART[slot][id] : null; }
+
+  function artImage(p, c, slot, id) {
+    const b = artBox(slot, id);
+    const img = mk(p, 'image', { href: 'img/parts/' + slot + '-' + id.replace(/_/g, '-') + '.webp',
+      x: b[0], y: b[1], width: b[2], height: b[3], preserveAspectRatio: 'none', stroke: 'none' });
+    if (c.tint) img.setAttribute('filter', c.tint);
+    return img;
+  }
+
+  // One part: its picture when there is one, with only the lights and the number still drawn in code
+  // (the player chooses those); otherwise the code drawing with the metal bevel.
+  function drawSlot(p, c, slot, id, vector) {
+    if (!artBox(slot, id)) {
+      vector(group(p, { filter: c.bevel }));
+      return;
+    }
+    artImage(p, c, slot, id);
+    const live = group(p);
+    vector(live);
+    Array.prototype.slice.call(live.childNodes).forEach(function (node) {
+      if (!node.hasAttribute('data-live')) live.removeChild(node);
+    });
   }
 
   /* ---------- heads (box 60,8 80x62, neck at 100,70) ---------- */
@@ -538,26 +604,36 @@
     rivet(g, 6, h - 4);
   }
 
-  function drawHand(p, c, arm, gear, withRam) {
+  function drawHand(p, c, arm, gear, withRam, art) {
     const s = arm.hand || 1;
     const h = s === 1 ? p : group(p, {
       transform: 'translate(32 176) scale(' + s + ') translate(-32 -176)',
       'stroke-width': r2(1.6 / s)
     });
-    rect(h, 24, 158, 16, 9, 3, TRIM_DARK);                     // wrist cuff
+    if (!art) rect(h, 24, 158, 16, 9, 3, TRIM_DARK);           // wrist cuff
     const gloves = gear.indexOf('weighted_gloves') !== -1;
-    if (gloves) drawGlove(h, c); else drawFist(h);
+    if (gloves) drawGlove(h, c); else if (!art) drawFist(h);   // a part picture already has its own fist
     if (gear.indexOf('steel_knuckle_caps') !== -1) drawCaps(h, gloves);
     if (withRam && gear.indexOf('ram_fist') !== -1) drawRamPlate(h);
   }
 
   // The front arm carries the guard plate, the back (power) arm carries the ram fist.
-  function drawArm(p, c, armId, gear, front) {
-    const arm = pick(ARMS, armId, 'spring_arms');
-    arm.draw(p, c);
-    if (front && gear.indexOf('guard_plate') !== -1) drawGuardPlate(p, c, arm.fore);
-    if (!front && gear.indexOf('ram_fist') !== -1) drawRamCylinder(p);
-    drawHand(p, c, arm, gear, !front);
+  // flip: a mirror transform for the second arm. It goes INSIDE the bevel group, because the lighting
+  // filter turns black when it is applied to a mirrored group.
+  function drawArm(p, c, armKey, gear, front, flip) {
+    const armId = idOf(ARMS, armKey, 'spring_arms');
+    const arm = ARMS[armId];
+    const art = !!artBox('arms', armId);
+    if (art) {
+      const img = artImage(p, c, 'arms', armId);
+      if (flip) img.setAttribute('transform', flip);
+    }
+    const outer = group(p, { filter: c.bevel });               // code-drawn arm and gear
+    const g = flip ? group(outer, { transform: flip }) : outer;
+    if (!art) arm.draw(g, c);
+    if (front && gear.indexOf('guard_plate') !== -1) drawGuardPlate(g, c, arm.fore);
+    if (!front && gear.indexOf('ram_fist') !== -1) drawRamCylinder(g);
+    drawHand(g, c, arm, gear, !front, art);
   }
 
   /* ---------- legs (box 50,160 100x88; hips 78,160 / 122,160; feet on y 248) ---------- */
@@ -636,12 +712,16 @@
     mk(p, 'path', { d: d, fill: 'none', stroke: CARBON, 'stroke-width': 2.5 });
   }
 
-  function drawLegs(p, c, legs) {
-    legs.draw(p, c);
-    const mirrored = group(p, { transform: MIRROR });
-    legs.draw(mirrored, c);
-    if (!legs.after) { hipHose(p); hipHose(mirrored); }
-    if (legs.after) legs.after(p, c);
+  function drawLegs(p, c, legsKey) {
+    const legsId = idOf(LEGS, legsKey, 'stride_legs');
+    const legs = LEGS[legsId];
+    drawSlot(p, c, 'legs', legsId, function (g) {
+      legs.draw(g, c);
+      const mirrored = group(g, { transform: MIRROR });
+      legs.draw(mirrored, c);
+      if (!legs.after) { hipHose(g); hipHose(mirrored); }
+      if (legs.after) legs.after(g, c);
+    });
   }
 
   /* ---------- body gear ---------- */
@@ -685,7 +765,7 @@
   function drawBadge(p, cx, cy, number) {
     path(p, hexPath(cx, cy, 11.5, 2.5, false), TRIM);
     const t = mk(p, 'text', { x: cx, y: cy + 4, 'text-anchor': 'middle', 'font-family': FONT,
-      'font-size': 11, 'font-weight': 900, fill: INK, stroke: 'none' });
+      'font-size': 11, 'font-weight': 900, fill: INK, stroke: 'none', 'data-live': 1 });
     t.textContent = pad2(number);
   }
 
@@ -704,24 +784,26 @@
     const d = c.design;
     const parts = d.parts || {};
     const gear = Array.isArray(d.gear) ? d.gear : [];
-    const body = pick(BODIES, parts.body, 'barrel_frame');
+    const bodyId = idOf(BODIES, parts.body, 'barrel_frame');
+    const body = BODIES[bodyId];
+    const headId = idOf(HEADS, parts.head, 'optic_dome');
 
     drawStage(c);
-    const robot = group(c.root, { 'data-part': 'robot', filter: c.bevel });
+    const robot = group(c.root, { 'data-part': 'robot' });
 
-    drawLegs(group(robot, { 'data-part': 'legs' }), c, pick(LEGS, parts.legs, 'stride_legs'));
-    drawArm(group(robot, { 'data-part': 'arm-back', transform: MIRROR }), c, parts.arms, gear, false);
+    drawLegs(group(robot, { 'data-part': 'legs' }), c, parts.legs);
+    drawArm(group(robot, { 'data-part': 'arm-back' }), c, parts.arms, gear, false, MIRROR);
 
     const torso = group(robot, { 'data-part': 'body' });
-    drawBody(torso, c, body, d.number);
-    gear.filter(function (id) { return Object.prototype.hasOwnProperty.call(CHEST, id); }).slice(0, 2)
+    drawSlot(torso, c, 'body', bodyId, function (g) { drawBody(g, c, body, d.number); });
+    gear.filter(function (id) { return own(CHEST, id); }).slice(0, 2)
       .forEach(function (id, i) {
         const m = body.mounts[i];
-        CHEST[id](group(torso, { transform: 'translate(' + m[0] + ' ' + m[1] + ')' }), c);
+        CHEST[id](group(group(torso, { filter: c.bevel }), { transform: 'translate(' + m[0] + ' ' + m[1] + ')' }), c);
       });
-    if (gear.indexOf('hip_skirt') !== -1) drawHipSkirt(group(robot, { 'data-part': 'hip-skirt' }), c);
+    if (gear.indexOf('hip_skirt') !== -1) drawHipSkirt(group(robot, { 'data-part': 'hip-skirt', filter: c.bevel }), c);
 
-    pick(HEADS, parts.head, 'optic_dome')(group(robot, { 'data-part': 'head' }), c);
+    drawSlot(group(robot, { 'data-part': 'head' }), c, 'head', headId, function (g) { HEADS[headId](g, c); });
     drawArm(group(robot, { 'data-part': 'arm-front' }), c, parts.arms, gear, true);
   };
 
@@ -731,16 +813,18 @@
 
   SF.drawPart = function (svg, slot, id, design) {
     const c = begin(svg, design, PART_VIEWS[slot] || '0 0 200 260');
-    const g = group(c.root, { filter: c.bevel });
+    const g = c.root;
     if (slot === 'head') {
-      pick(HEADS, id, 'optic_dome')(g, c);
+      const headId = idOf(HEADS, id, 'optic_dome');
+      drawSlot(g, c, 'head', headId, function (v) { HEADS[headId](v, c); });
     } else if (slot === 'body') {
-      drawBody(g, c, pick(BODIES, id, 'barrel_frame'), c.design.number);
+      const bodyId = idOf(BODIES, id, 'barrel_frame');
+      drawSlot(g, c, 'body', bodyId, function (v) { drawBody(v, c, BODIES[bodyId], c.design.number); });
     } else if (slot === 'arms') {
-      drawArm(group(g, { transform: 'translate(116 0) scale(-1 1)' }), c, id, [], true);
-      drawArm(g, c, id, [], true);
+      drawArm(group(g), c, id, [], true, 'translate(116 0) scale(-1 1)');
+      drawArm(group(g), c, id, [], true);
     } else if (slot === 'legs') {
-      drawLegs(g, c, pick(LEGS, id, 'stride_legs'));
+      drawLegs(g, c, id);
     }
   };
 
