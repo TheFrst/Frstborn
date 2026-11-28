@@ -313,9 +313,16 @@
   function idOf(table, key, fallback) { return own(table, key) ? key : fallback; }
   function artBox(slot, id) { return own(ART[slot], id) ? ART[slot][id] : null; }
 
+  // Where the pictures live, seen from the page. The garage leaves SF.ASSET_BASE unset (same folder); another page
+  // such as the arena sets it once, e.g. '../robots/'. Only a plain relative folder path is accepted.
+  function assetBase() {
+    const base = SF.ASSET_BASE;
+    return typeof base === 'string' && /^(?:\.\.?\/|[\w-]+\/)*$/.test(base) ? base : '';
+  }
+
   function artImage(p, c, slot, id) {
     const b = artBox(slot, id);
-    const img = mk(p, 'image', { href: 'img/parts/' + slot + '-' + id.replace(/_/g, '-') + '.webp',
+    const img = mk(p, 'image', { href: assetBase() + 'img/parts/' + slot + '-' + id.replace(/_/g, '-') + '.webp',
       x: b[0], y: b[1], width: b[2], height: b[3], preserveAspectRatio: 'none', stroke: 'none' });
     if (c.tint) img.setAttribute('filter', c.tint);
     return img;
