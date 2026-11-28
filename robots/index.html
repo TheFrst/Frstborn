@@ -8,7 +8,7 @@
   <meta name="description" content="Steel Fighters: build a boxing robot and tune it like a car.">
   <title>Steel Fighters</title>
   <link rel="stylesheet" href="style.css?v=6">
-  <link rel="stylesheet" href="home.css?v=1">
+  <link rel="stylesheet" href="home.css?v=2">
 </head>
 <body>
   <svg class="bg-gears" viewBox="0 0 200 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
@@ -29,10 +29,12 @@
         <p class="home-lead">Build a boxing robot. Tune it like a car.</p>
       </div>
 
-      <section class="home-stage" aria-label="Your Steel Fighter">
-        <svg id="robot-view" class="home-robot" viewBox="0 0 200 260" role="img" aria-label="Steel Fighter preview"></svg>
+      <section class="home-stage" aria-label="Steel Fighter">
+        <div class="home-hero">
+          <img class="home-hero-img" src="img/steel-fighter-hero.webp" width="880" height="1168" alt="A Steel Fighter: an orange boxing robot, number 07, standing on a turntable in the workshop" decoding="async">
+        </div>
         <div class="home-plate">
-          <svg id="sf-badge-art" class="home-badge" viewBox="0 0 56 56" aria-hidden="true" focusable="false"></svg>
+          <svg id="robot-mini" class="home-mini" viewBox="0 0 200 260" role="img" aria-label="Your Steel Fighter"></svg>
           <div class="home-plate-text">
             <p id="robot-name" class="home-name"></p>
             <p id="robot-meta" class="home-meta"></p>
@@ -57,6 +59,6 @@
   <script src="parts.js?v=2"></script>
   <script src="calc.js?v=2"></script>
   <script src="draw.js?v=9"></script>
-  <script src="home.js?v=1"></script>
+  <script src="home.js?v=2"></script>
 </body>
 </html>

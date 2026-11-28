@@ -1,5 +1,5 @@
 /*
- * Steel Fighters home screen: shows the player's current Steel Fighter and the two menu buttons.
+ * Steel Fighters home screen: the hero picture, the player's current Steel Fighter (drawn small) and the two menu buttons.
  * It only READS the garage's saved data (same key and checks as garage.js) and never writes it.
  * If the garage's design rules change, change readDesign() here too.
  */
@@ -8,7 +8,6 @@
 
   const SF = window.SF;
   const P = SF.PARTS;
-  const NS = 'http://www.w3.org/2000/svg';
   const STORE_KEY = 'frstborn-robots-v1';
   const NAME_RE = /^[A-Za-z0-9 '.\-]{1,16}$/;
   const PART_LISTS = { head: P.heads, body: P.bodies, arms: P.arms, legs: P.legs };
@@ -78,33 +77,15 @@
     return starterDesign();
   }
 
-  function drawBadge(svg, design) {
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const hex = document.createElementNS(NS, 'path');
-    hex.setAttribute('d', SF.hexPath(28, 28, 25, 6, true));
-    hex.setAttribute('fill', '#20242f');
-    hex.setAttribute('stroke', design.paint.main);
-    hex.setAttribute('stroke-width', '2');
-    svg.appendChild(hex);
-    const num = document.createElementNS(NS, 'text');
-    num.setAttribute('x', '28');
-    num.setAttribute('y', '35');
-    num.setAttribute('text-anchor', 'middle');
-    num.setAttribute('class', 'sf-badge-num');
-    num.textContent = pad2(design.number);
-    svg.appendChild(num);
-  }
-
   function render() {
     const design = readDesign();
     const totals = SF.calc(design).totals;
-    const robot = $('robot-view');
-    SF.drawRobot(robot, design);
-    robot.setAttribute('aria-label', 'Steel Fighter ' + design.name + ', number ' + pad2(design.number));
-    drawBadge($('sf-badge-art'), design);
+    const mini = $('robot-mini');
+    SF.drawRobot(mini, design);
+    mini.setAttribute('aria-label', 'Your Steel Fighter ' + design.name + ', number ' + pad2(design.number));
     $('robot-name').textContent = design.name;
     const kg = Number.isInteger(totals.mass_kg) ? String(totals.mass_kg) : totals.mass_kg.toFixed(1);
-    $('robot-meta').textContent = CLASS_LABELS[totals.class] + ' · ' + kg + ' kg · ' + totals.height_cm + ' cm';
+    $('robot-meta').textContent = 'No. ' + pad2(design.number) + ' · ' + CLASS_LABELS[totals.class] + ' · ' + kg + ' kg';
   }
 
   $('play-btn').addEventListener('click', function () {
