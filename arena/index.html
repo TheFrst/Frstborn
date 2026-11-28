@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1218">
   <meta name="description" content="FightTgthr: the robot boxing arena for your Frstborn Steel Fighter.">
   <title>FightTgthr Arena</title>
-  <link rel="stylesheet" href="arena.css?v=1">
+  <link rel="stylesheet" href="arena.css?v=2">
 </head>
 <body>
   <div class="app" id="app">
@@ -330,6 +330,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <p class="privacy-note">We only count visits, no cookies, nothing personal.</p>
   <script src="../robots/parts.js?v=2"></script>
   <script src="../robots/calc.js?v=2"></script>
   <script src="arena-config.js?v=1"></script>
@@ -341,5 +342,6 @@
   <script src="fight-ui.js?v=1"></script>
   <script src="ranked.js?v=1"></script>
   <script src="lobby.js?v=1"></script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b6e78d54e2f6449f90bd5bf7bc7903ce"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

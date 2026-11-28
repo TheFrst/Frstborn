@@ -1537,3 +1537,6 @@ a {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Visit counter note (Cloudflare, no cookies) */
+.privacy-note { margin: 16px 16px 8px; font-size: 12px; line-height: 1.4; opacity: .75; text-align: center; }
