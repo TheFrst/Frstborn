@@ -896,6 +896,60 @@ p {
   box-shadow: 0 2px 0 var(--orange-deep);
 }
 
+/* Fight: the way to the arena. Outlined, so Save stays the one solid button. The garage saves on the way out. */
+.fight-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  min-width: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.fight-btn:active {
+  transform: translateY(2px);
+}
+
+.fight-btn-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--orange);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* phones: the glove alone, so the name box keeps its room (the link still says "Fight" to screen readers) */
+@media (max-width: 859px) {
+  .fight-btn {
+    width: 48px;
+    padding: 0;
+  }
+
+  .fight-btn-label {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  .fight-btn:hover {
+    border-color: var(--orange);
+  }
+}
+
 /* ---------- toast ---------- */
 
 .toast {

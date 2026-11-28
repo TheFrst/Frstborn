@@ -1,0 +1,462 @@
+/*
+ * FightTgthr arena: the fight engine.
+ * Pure logic: no page code, no clock, no Math.random. The same seed and the same inputs always give the same fight.
+ *
+ * SF.arena.createFight({ red, blue, seed, mode })
+ *   red / blue = { design, stats, control }   control: 'player', 'ai:1' ... 'ai:5' or 'dummy' (practice bag)
+ *   mode       = 'quick' | 'practice' | 'auto' | 'ranked'
+ * returns { step(inputs), state(), result() }
+ *   step(inputs) moves the fight exactly 1/60 s and returns the events of that step.
+ *   inputs = { red: input, blue: input } for 'player' robots, where
+ *   input  = { left: bool, right: bool, block: bool, press: 'jab' | 'hook' | 'uppercut' | 'dodge' | null }
+ */
+(function () {
+  'use strict';
+
+  const SF = window.SF = window.SF || {};
+  const arena = SF.arena = SF.arena || {};
+
+  const STEP_MS = 1000 / 60;
+  const TICKS_PER_S = 60;
+  const RING = { left: 40, right: 960, bodyHalf: 70 };      // ropes at 40 and 960 in a 1000 px ring
+  const START_X = { red: 330, blue: 670 };
+  const NEUTRAL_GAP = 160;                                  // space made after a knockdown count
+
+  const ROUNDS = 3;
+  const ROUND_TICKS = ticks(60000);
+  const BREAK_TICKS = ticks(10000);
+  const INTRO_TICKS = ticks(1500);
+  const COUNT_TICKS = ticks(600);
+  const COUNT_TO = 8;
+  const KO_KNOCKDOWNS = 3;
+  const GETUP_SHARE = { 1: 0.4, 2: 0.25 };
+  const RECOVERY_TICKS = ticks(200);
+  const COMBO_TICKS = ticks(600);
+  const COMBO_MAX = 3;
+  const STAGGER_TICKS = ticks(400);
+  const DODGE_TICKS = ticks(300);
+  const DODGE_SPEED = 240;                                  // px per second while back-stepping
+  const BUFFER_TICKS = ticks(150);                          // a press waits this long for the robot to be free
+  const BLOCK_COST_PER_S = 6;
+  const DODGE_COST = 15;
+  const BREAK_INTEGRITY = 0.1;
+  const BREAK_ENERGY = 20;
+  const MAX_ENERGY = 100;
+
+  const MOVES = {
+    jab: { energy: 10, windupMs: function (s) { return 250 - 20 * s; }, reach: 150, damage: 4, blocked: 0.25 },
+    hook: { energy: 18, windupMs: function (s) { return 400 - 25 * s; }, reach: 120, damage: 8, blocked: 0.25 },
+    uppercut: { energy: 28, windupMs: function (s) { return 600 - 30 * s; }, reach: 100, damage: 13, blocked: 0.4 }
+  };
+  const PRESSES = ['jab', 'hook', 'uppercut', 'dodge'];
+  const MODES = ['quick', 'practice', 'auto', 'ranked'];
+
+  function ticks(ms) { return Math.round(ms / STEP_MS); }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // Small, fast, seeded random numbers (mulberry32).
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function cleanStats(stats) {
+    const s = stats || {};
+    const out = {};
+    ['power', 'armour', 'speed', 'energy'].forEach(function (key) {
+      out[key] = Number.isInteger(s[key]) ? clamp(s[key], 1, 5) : 1;
+    });
+    return out;
+  }
+
+  function cleanControl(control) {
+    if (control === 'player' || control === 'dummy') return control;
+    if (typeof control === 'string' && /^ai:[1-5]$/.test(control)) return control;
+    return 'ai:1';
+  }
+
+  function makeFighter(side, spec, rng) {
+    const s = spec || {};
+    const stats = cleanStats(s.stats);
+    const control = cleanControl(s.control);
+    const max10 = (100 + 15 * stats.armour) * 10;           // integrity is kept in tenths
+    const f = {
+      side: side, facing: side === 'red' ? 1 : -1, control: control, stats: stats,
+      max10: max10, hp10: max10, energy: MAX_ENERGY, x: START_X[side],
+      action: 'idle', move: null, timer: 0, duration: 0, blocking: false, dir: 0,
+      buffer: null, bufferLeft: 0, combo: 0, lastHitTick: -1e9,
+      knockdowns: 0, kdCaused: 0, damage10: 0, thrown: 0, landed: 0, punchId: 0, brain: null
+    };
+    if (control.indexOf('ai:') === 0 && arena.ai) f.brain = arena.ai.create(Number(control.slice(3)), rng);
+    return f;
+  }
+
+  function windupTicks(move, speed) {
+    return Math.max(1, ticks(MOVES[move].windupMs(speed)));
+  }
+
+  arena.createFight = function (opts) {
+    const o = opts || {};
+    const mode = MODES.indexOf(o.mode) !== -1 ? o.mode : 'quick';
+    const practice = mode === 'practice';
+    const rng = mulberry32(Number.isFinite(o.seed) ? Math.floor(o.seed) : 1);
+    const red = makeFighter('red', o.red, rng);
+    const blue = makeFighter('blue', o.blue, rng);
+    const both = [red, blue];
+
+    let tick = 0;
+    let phase = 'intro';
+    let phaseLeft = 0;
+    let round = 0;
+    let clockLeft = ROUND_TICKS;
+    let count = 0;
+    let countLeft = 0;
+    let finished = null;
+    let events = [];
+
+    function other(f) { return f === red ? blue : red; }
+    function gap() { return blue.x - red.x - 2 * RING.bodyHalf; }
+    function emit(e) { events.push(e); }
+    function points10(f) { return f.damage10 + f.kdCaused * 100; }
+
+    function setAction(f, action, duration, move) {
+      f.action = action;
+      f.timer = duration || 0;
+      f.duration = duration || 0;
+      f.move = move || null;
+      if (action !== 'idle') { f.blocking = false; f.dir = 0; }
+    }
+
+    function resetForPlay(f) {
+      setAction(f, 'idle');
+      f.blocking = false;
+      f.dir = 0;
+      f.buffer = null;
+      f.bufferLeft = 0;
+      f.combo = 0;
+      f.lastHitTick = -1e9;
+    }
+
+    function startRound(n) {
+      round = n;
+      clockLeft = ROUND_TICKS;
+      phase = 'intro';
+      phaseLeft = INTRO_TICKS;
+      red.x = START_X.red;
+      blue.x = START_X.blue;
+      both.forEach(resetForPlay);
+      emit({ type: 'roundStart', round: n });
+    }
+
+    function finish(winner, method) {
+      finished = {
+        winner: winner,
+        method: method,
+        points: { red: points10(red) / 10, blue: points10(blue) / 10 },
+        knockdowns: { red: red.knockdowns, blue: blue.knockdowns },
+        rounds: round
+      };
+      phase = 'ended';
+      both.forEach(function (f) { if (f.action !== 'down') resetForPlay(f); });
+      emit({ type: 'end', winner: winner, method: method });
+    }
+
+    /* ---------- inputs ---------- */
+
+    function readInput(input) {
+      const i = input || {};
+      const press = PRESSES.indexOf(i.press) !== -1 ? i.press : null;
+      return { dir: (i.right ? 1 : 0) - (i.left ? 1 : 0), block: !!i.block, press: press };
+    }
+
+    function snapshot(f) {
+      return {
+        side: f.side, facing: f.facing, x: f.x, energy: f.energy, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
+        action: f.action, move: f.move, timerMs: f.timer * STEP_MS, punchId: f.punchId, blocking: f.blocking,
+        stats: { power: f.stats.power, armour: f.stats.armour, speed: f.stats.speed, energy: f.stats.energy }
+      };
+    }
+
+    // Players send inputs; computer robots decide from what they can see; the practice bag does nothing.
+    function intentFor(f, input) {
+      if (f.control === 'player') return readInput(input);
+      if (f.brain) {
+        return readInput(f.brain.decide({ time: tick * STEP_MS, gap: gap(), self: snapshot(f), other: snapshot(other(f)) }));
+      }
+      return { dir: 0, block: false, press: null };
+    }
+
+    /* ---------- actions ---------- */
+
+    function advance(f, strikes) {
+      if (f.bufferLeft > 0) {
+        f.bufferLeft -= 1;
+        if (f.bufferLeft === 0) f.buffer = null;
+      }
+      if (f.action === 'idle' || f.action === 'down') return;
+      f.timer -= 1;
+      if (f.timer > 0) return;
+      if (f.action === 'windup') strikes.push(f);
+      else if (f.action === 'dodge') setAction(f, 'recover', RECOVERY_TICKS, 'dodge');
+      else setAction(f, 'idle');
+    }
+
+    function applyHit(att, def, move, blocked) {
+      const mv = MOVES[move];
+      att.combo = tick - att.lastHitTick <= COMBO_TICKS ? Math.min(COMBO_MAX, att.combo + 1) : 0;
+      att.lastHitTick = tick;
+      const raw = mv.damage * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
+        (1 + 0.1 * att.combo) * (blocked ? mv.blocked : 1);
+      const dmg10 = Math.round(raw * 10);
+      att.damage10 += dmg10;
+      att.landed += 1;
+      def.hp10 -= dmg10;
+      if (def.control === 'dummy' && def.hp10 <= 0) def.hp10 = def.max10;   // the practice bag never falls
+      def.combo = 0;
+      def.lastHitTick = -1e9;
+      const stagger = !blocked && move === 'uppercut';
+      if (stagger) {
+        setAction(def, 'stagger', STAGGER_TICKS);
+        def.buffer = null;
+        def.bufferLeft = 0;
+      }
+      emit({ type: 'hit', side: att.side, target: def.side, move: move, damage: dmg10 / 10,
+        blocked: blocked, combo: att.combo, stagger: stagger });
+    }
+
+    // Wind-ups that finish in the same step land at the same moment, so neither corner gets an edge.
+    function resolveStrikes(strikes) {
+      const outcomes = strikes.map(function (att) {
+        const def = other(att);
+        const move = att.move;
+        if (gap() > MOVES[move].reach) return { att: att, def: def, move: move, hit: false, dodged: false };
+        if (def.action === 'dodge') return { att: att, def: def, move: move, hit: false, dodged: true };
+        return { att: att, def: def, move: move, hit: true, blocked: def.blocking };
+      });
+      outcomes.forEach(function (o) { setAction(o.att, 'recover', RECOVERY_TICKS, o.move); });
+      outcomes.forEach(function (o) {
+        if (o.hit) applyHit(o.att, o.def, o.move, o.blocked);
+        else emit({ type: 'miss', side: o.att.side, move: o.move, dodged: o.dodged });
+      });
+    }
+
+    function checkKnockdowns() {
+      const down = both.filter(function (f) { return f.hp10 <= 0; });
+      if (!down.length) return;
+      down.forEach(function (f) {
+        f.hp10 = 0;
+        f.knockdowns += 1;
+        other(f).kdCaused += 1;
+        emit({ type: 'knockdown', side: f.side, knockdowns: f.knockdowns });
+      });
+      const kos = down.filter(function (f) { return f.knockdowns >= KO_KNOCKDOWNS; });
+      both.forEach(function (f) {
+        resetForPlay(f);
+        if (down.indexOf(f) !== -1) setAction(f, 'down');
+      });
+      if (kos.length === 2) { finish(null, 'draw'); return; }
+      if (kos.length === 1) {
+        emit({ type: 'ko', side: kos[0].side });
+        finish(other(kos[0]).side, 'ko');
+        return;
+      }
+      phase = 'count';
+      count = 1;
+      countLeft = COUNT_TICKS;
+      emit({ type: 'count', count: count });
+    }
+
+    function applyIntent(f, intent) {
+      if (f.action === 'down') return;
+      if (intent.press) {
+        f.buffer = intent.press;
+        f.bufferLeft = BUFFER_TICKS;
+      }
+      if (f.action !== 'idle') return;
+      if (f.buffer) {
+        const press = f.buffer;
+        const cost = press === 'dodge' ? DODGE_COST : MOVES[press].energy;
+        f.buffer = null;
+        f.bufferLeft = 0;
+        if (f.energy < cost) {
+          emit({ type: 'noEnergy', side: f.side, move: press });
+        } else {
+          f.energy -= cost;
+          if (press === 'dodge') {
+            setAction(f, 'dodge', DODGE_TICKS, 'dodge');
+          } else {
+            f.punchId += 1;
+            f.thrown += 1;
+            setAction(f, 'windup', windupTicks(press, f.stats.speed), press);
+            emit({ type: 'windup', side: f.side, move: press });
+          }
+          return;
+        }
+      }
+      f.blocking = intent.block && f.energy > 0;
+      f.dir = f.blocking ? 0 : intent.dir;
+    }
+
+    function moveFighter(f) {
+      if (f.action === 'idle' && !f.blocking) f.x += f.dir * (120 + 20 * f.stats.speed) / TICKS_PER_S;
+      else if (f.action === 'dodge') f.x -= f.facing * DODGE_SPEED / TICKS_PER_S;
+    }
+
+    // Ropes stop the robots, and they can't pass through each other (they push equally).
+    function keepApart(minGap) {
+      const lo = RING.left + RING.bodyHalf;
+      const hi = RING.right - RING.bodyHalf;
+      const need = 2 * RING.bodyHalf + (minGap || 0);
+      red.x = clamp(red.x, lo, hi);
+      blue.x = clamp(blue.x, lo, hi);
+      const overlap = need - (blue.x - red.x);
+      if (overlap > 0) {
+        red.x -= overlap / 2;
+        blue.x += overlap / 2;
+        if (red.x < lo) { blue.x += lo - red.x; red.x = lo; }
+        if (blue.x > hi) { red.x -= blue.x - hi; blue.x = hi; }
+      }
+    }
+
+    function energyTick(f) {
+      if (f.action === 'down') return;
+      if (f.blocking) {
+        f.energy -= BLOCK_COST_PER_S / TICKS_PER_S;
+        if (f.energy <= 0) {
+          f.energy = 0;
+          f.blocking = false;
+        }
+      } else {
+        f.energy = Math.min(MAX_ENERGY, f.energy + (8 + 3 * f.stats.energy) / TICKS_PER_S);
+      }
+    }
+
+    function endRound() {
+      emit({ type: 'roundEnd', round: round });
+      if (round >= ROUNDS) {
+        const r = points10(red);
+        const b = points10(blue);
+        emit({ type: 'decision' });
+        if (r === b) finish(null, 'draw');
+        else finish(r > b ? 'red' : 'blue', 'points');
+        return;
+      }
+      phase = 'break';
+      phaseLeft = BREAK_TICKS;
+      both.forEach(function (f) {
+        resetForPlay(f);
+        f.hp10 = Math.min(f.max10, f.hp10 + Math.round(f.max10 * BREAK_INTEGRITY));
+        f.energy = Math.min(MAX_ENERGY, f.energy + BREAK_ENERGY);
+      });
+      emit({ type: 'break', round: round });
+    }
+
+    /* ---------- one step of each phase ---------- */
+
+    function fightStep(inputs) {
+      const intents = { red: intentFor(red, inputs.red), blue: intentFor(blue, inputs.blue) };
+      const strikes = [];
+      both.forEach(function (f) { advance(f, strikes); });
+      if (strikes.length) {
+        resolveStrikes(strikes);
+        checkKnockdowns();
+        if (phase !== 'fight') return;
+      }
+      both.forEach(function (f) { applyIntent(f, intents[f.side]); });
+      both.forEach(moveFighter);
+      keepApart(0);
+      both.forEach(energyTick);
+      if (!practice) {
+        clockLeft -= 1;
+        if (clockLeft <= 0) endRound();
+      }
+    }
+
+    function countStep() {
+      countLeft -= 1;
+      if (countLeft > 0) return;
+      if (count < COUNT_TO) {
+        count += 1;
+        countLeft = COUNT_TICKS;
+        emit({ type: 'count', count: count });
+        return;
+      }
+      both.forEach(function (f) {
+        if (f.action !== 'down') return;
+        f.hp10 = Math.round(f.max10 * (GETUP_SHARE[f.knockdowns] || 0.25));
+        setAction(f, 'idle');
+        emit({ type: 'getup', side: f.side });
+      });
+      keepApart(NEUTRAL_GAP);
+      count = 0;
+      phase = 'fight';
+    }
+
+    function step(inputs) {
+      if (tick > 0) events = [];
+      if (finished) return events;
+      tick += 1;
+      if (phase === 'intro') {
+        phaseLeft -= 1;
+        if (phaseLeft <= 0) {
+          phase = 'fight';
+          emit({ type: 'fight', round: round });
+        }
+      } else if (phase === 'fight') {
+        fightStep(inputs || {});
+      } else if (phase === 'count') {
+        countStep();
+      } else if (phase === 'break') {
+        phaseLeft -= 1;
+        if (phaseLeft <= 0) startRound(round + 1);
+      }
+      return events;
+    }
+
+    function view(f) {
+      return {
+        side: f.side, control: f.control, x: f.x,
+        integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10, energy: f.energy,
+        action: f.action, move: f.move,
+        progress: f.duration ? 1 - f.timer / f.duration : 0, timerMs: f.timer * STEP_MS,
+        blocking: f.blocking, combo: f.combo, knockdowns: f.knockdowns,
+        points: points10(f) / 10, damageDealt: f.damage10 / 10, thrown: f.thrown, landed: f.landed,
+        punchId: f.punchId, stats: { power: f.stats.power, armour: f.stats.armour, speed: f.stats.speed, energy: f.stats.energy }
+      };
+    }
+
+    function state() {
+      return {
+        mode: mode, practice: practice, tick: tick, timeMs: tick * STEP_MS, phase: phase,
+        round: round, rounds: ROUNDS,
+        clockMs: Math.round(Math.max(0, clockLeft) * STEP_MS),
+        phaseMs: (phase === 'intro' || phase === 'break') ? phaseLeft * STEP_MS : 0,
+        count: phase === 'count' ? count : 0,
+        gap: gap(),
+        red: view(red), blue: view(blue),
+        result: finished
+      };
+    }
+
+    startRound(1);
+    return {
+      step: step,
+      state: state,
+      result: function () { return finished; }
+    };
+  };
+
+  arena.engine = {
+    STEP_MS: STEP_MS,
+    RING: RING,
+    MOVES: MOVES,
+    DODGE_COST: DODGE_COST,
+    rng: mulberry32
+  };
+})();

@@ -1,0 +1,145 @@
+/*
+ * FightTgthr arena: how computer robots decide what to do.
+ * SF.arena.ai.create(level, rng) -> { level, decide(view) }
+ * decide() gets what the robot can see and returns the same input a player would send:
+ *   { left, right, block, press }
+ * It only uses the fight's own seeded random numbers, so fights stay repeatable.
+ */
+(function () {
+  'use strict';
+
+  const SF = window.SF = window.SF || {};
+  const arena = SF.arena = SF.arena || {};
+
+  // reaction: ms between decisions. block: chance to guard an incoming punch.
+  // dodgeUpper: chance to back-step an uppercut. sloppy: px the robot misjudges its reach by.
+  const LEVELS = {
+    1: { name: 'Rookie', reaction: 700, block: 0.10, dodgeUpper: 0, combo: false, backOff: false, idle: 0.35, sloppy: 45 },
+    2: { name: 'Amateur', reaction: 550, block: 0.20, dodgeUpper: 0, combo: false, backOff: false, idle: 0.25, sloppy: 25 },
+    3: { name: 'Pro', reaction: 400, block: 0.35, dodgeUpper: 0.3, combo: false, backOff: false, idle: 0.15, sloppy: 10 },
+    4: { name: 'Veteran', reaction: 300, block: 0.50, dodgeUpper: 0.4, combo: true, backOff: true, idle: 0.08, sloppy: 0 },
+    5: { name: 'Champion', reaction: 220, block: 0.60, dodgeUpper: 0.5, combo: true, backOff: true, idle: 0.04, sloppy: 0 }
+  };
+  const REACH = { jab: 150, hook: 120, uppercut: 100 };
+  const COST = { jab: 10, hook: 18, uppercut: 28, dodge: 15 };
+  const WEIGHTS = { jab: 5, hook: 3, uppercut: 2 };
+  const COMBO = ['jab', 'hook', 'uppercut'];
+  const COMBO_ENERGY = 56;
+  const LOW_ENERGY = 30;
+
+  function pickWeighted(options, rng) {
+    let total = 0;
+    options.forEach(function (m) { total += WEIGHTS[m]; });
+    let roll = rng() * total;
+    for (let i = 0; i < options.length; i++) {
+      roll -= WEIGHTS[options[i]];
+      if (roll < 0) return options[i];
+    }
+    return options[options.length - 1];
+  }
+
+  function create(level, rng) {
+    const L = Math.min(5, Math.max(1, Math.round(Number(level)) || 1));
+    const p = LEVELS[L];
+    const mem = {
+      nextThink: 0, dir: 0, pending: null, plan: [],
+      seen: 0, guardFor: 0, guardUntil: -1, dodgeFor: 0, dodgeAt: -1, retreatUntil: -1
+    };
+
+    function input(dir, block, press) {
+      return { left: dir < 0, right: dir > 0, block: !!block, press: press || null };
+    }
+
+    function think(v, fwd) {
+      const me = v.self;
+      mem.nextThink = v.time + p.reaction * (0.75 + 0.5 * rng());
+      mem.pending = null;
+      if (p.backOff && me.energy < LOW_ENERGY) {
+        mem.plan = [];
+        mem.retreatUntil = v.time + 500 + 400 * rng();
+        mem.dir = -fwd;
+        return;
+      }
+      if (rng() < p.idle) {
+        const r = rng();
+        mem.dir = r < 0.5 ? 0 : (r < 0.8 ? fwd : -fwd);
+        return;
+      }
+      if (p.combo && me.energy >= COMBO_ENERGY && rng() < 0.45) {
+        mem.plan = COMBO.slice();
+        mem.dir = fwd;
+        return;
+      }
+      const options = ['jab', 'hook', 'uppercut'].filter(function (m) { return me.energy >= COST[m]; });
+      if (!options.length) {
+        mem.dir = p.backOff ? -fwd : 0;
+        return;
+      }
+      mem.pending = pickWeighted(options, rng);
+      mem.dir = fwd;
+    }
+
+    function decide(v) {
+      const me = v.self;
+      const op = v.other;
+      const t = v.time;
+      const fwd = me.facing;
+
+      // Defence: notice the opponent's wind-up and maybe guard or back-step.
+      if (op.action === 'windup' && op.punchId !== mem.seen) {
+        mem.seen = op.punchId;
+        const strikeAt = t + op.timerMs;
+        if (v.gap <= REACH[op.move] + 30) {
+          if (op.move === 'uppercut' && rng() < p.dodgeUpper) {
+            mem.dodgeFor = op.punchId;
+            mem.dodgeAt = strikeAt - 140;
+          } else if (rng() < p.block) {
+            mem.guardFor = op.punchId;
+            mem.guardUntil = strikeAt + 50;
+          }
+        }
+      }
+      if (mem.dodgeFor === op.punchId && op.action === 'windup' && t >= mem.dodgeAt) {
+        mem.dodgeFor = 0;
+        if (me.energy >= COST.dodge) return input(0, false, 'dodge');
+      }
+      if (mem.guardFor === op.punchId && t <= mem.guardUntil) return input(0, true, null);
+
+      // A planned combo (level 4+): throw the next punch as soon as the last one is done.
+      if (mem.plan.length) {
+        const next = mem.plan[0];
+        if (me.energy < COST[next]) {
+          mem.plan = [];
+        } else if (v.gap <= REACH[next] - 5) {
+          if (me.action === 'idle' || (me.action === 'recover' && me.timerMs <= 120)) {
+            mem.plan.shift();
+            return input(0, false, next);
+          }
+          return input(0, false, null);
+        } else {
+          return input(fwd, false, null);
+        }
+      }
+
+      if (t < mem.retreatUntil) return input(-fwd, false, null);
+      if (t >= mem.nextThink && (me.action === 'idle' || me.action === 'recover')) think(v, fwd);
+
+      if (mem.pending) {
+        if (v.gap <= REACH[mem.pending] + p.sloppy) {
+          const press = mem.pending;
+          mem.pending = null;
+          mem.dir = 0;
+          return input(0, false, press);
+        }
+        return input(fwd, false, null);
+      }
+      // Don't lean on the opponent: stop walking in once close.
+      if (mem.dir === fwd && v.gap <= 40) mem.dir = 0;
+      return input(mem.dir, false, null);
+    }
+
+    return { level: L, decide: decide };
+  }
+
+  arena.ai = { LEVELS: LEVELS, create: create };
+})();

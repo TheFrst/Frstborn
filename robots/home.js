@@ -1,5 +1,6 @@
 /*
- * Steel Fighters home screen: the hero picture, the player's current Steel Fighter (drawn small) and the two menu buttons.
+ * Steel Fighters home screen: the hero picture and the player's current Steel Fighter (drawn small).
+ * The two menu buttons are plain links: Play opens the arena, Garage opens the garage.
  * It only READS the garage's saved data (same key and checks as garage.js) and never writes it.
  * If the garage's design rules change, change readDesign() here too.
  */
@@ -87,10 +88,6 @@
     const kg = Number.isInteger(totals.mass_kg) ? String(totals.mass_kg) : totals.mass_kg.toFixed(1);
     $('robot-meta').textContent = 'No. ' + pad2(design.number) + ' · ' + CLASS_LABELS[totals.class] + ' · ' + kg + ' kg';
   }
-
-  $('play-btn').addEventListener('click', function () {
-    $('play-note').textContent = 'The arena isn’t open yet. Head to the garage.';
-  });
 
   // Coming back from the garage (also from the back/forward cache) shows the latest saved build.
   window.addEventListener('pageshow', render);
