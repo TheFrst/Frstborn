@@ -302,10 +302,10 @@
   // A part listed here has a realistic cut-out picture at img/parts/<slot>-<id>.webp. The four numbers are the
   // box it fills in the 200x260 drawing (x, y, width, height). Parts not listed are drawn in code as before.
   const ART = {
-    head: { optic_dome: [67, 19, 66, 52] },
-    body: { barrel_frame: [49, 69, 102, 92] },
-    arms: { spring_arms: [20, 77, 39, 110] },
-    legs: { stride_legs: [66, 159, 68, 90] }
+    head: { optic_dome: [67, 19, 66, 52], visor_block: [65, 13, 70, 58], twin_lens: [63, 7, 74, 64], vent_crown: [72, 8.5, 56, 62.5] },
+    body: { barrel_frame: [49, 69, 102, 92], forge_frame: [49, 69, 102, 92], wasp_frame: [49, 69, 102, 91], vault_frame: [49, 69, 102, 92] },
+    arms: { piston_arms: [20, 77, 39, 110], spring_arms: [20, 77, 39, 110], long_reach_arms: [14.5, 77.5, 44, 109.5], heavy_arms: [14.3, 77, 44.7, 111.5] },
+    legs: { stance_legs: [53, 159, 94, 90], spring_legs: [61, 159, 78, 90], track_base: [51, 159, 98, 90], stride_legs: [66, 159, 68, 90] }
   };
   const ART_HUE = 25;
 
