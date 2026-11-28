@@ -226,11 +226,12 @@
   function drawStage(c) {
     const stage = group(c.root, { stroke: 'none' });
     const fine = group(stage, { stroke: '#9aa1b2', 'stroke-opacity': 0.07, 'stroke-width': 1 });
-    for (let x = 10; x < 200; x += 10) mk(fine, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
-    for (let y = 10; y < 260; y += 10) mk(fine, 'line', { x1: 0, y1: y, x2: 200, y2: y });
+    // The grid runs past the 200x260 box, so a stage wider or taller than the robot (the home screen) is filled too.
+    for (let x = -200; x <= 400; x += 10) mk(fine, 'line', { x1: x, y1: -130, x2: x, y2: 390 });
+    for (let y = -130; y <= 390; y += 10) mk(fine, 'line', { x1: -200, y1: y, x2: 400, y2: y });
     const major = group(stage, { stroke: '#9aa1b2', 'stroke-opacity': 0.16, 'stroke-width': 1 });
-    for (let x = 50; x < 200; x += 50) mk(major, 'line', { x1: x, y1: 0, x2: x, y2: 260 });
-    for (let y = 10; y < 260; y += 50) mk(major, 'line', { x1: 0, y1: y, x2: 200, y2: y });
+    for (let x = -200; x <= 400; x += 50) mk(major, 'line', { x1: x, y1: -130, x2: x, y2: 390 });
+    for (let y = -140; y <= 390; y += 50) mk(major, 'line', { x1: -200, y1: y, x2: 400, y2: y });
 
     const table = group(c.root, { 'data-part': 'turntable' });
     ellipse(table, 100, 250.5, 84, 8, '#191c24');
