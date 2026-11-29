@@ -8,7 +8,7 @@
  * Look: a dark hall, one hard spotlight over the ring with haze in its cone, a cool rim light, a dark studio
  * environment for metal reflections, ACES tone mapping, bloom on eyes and sparks, a light vignette and film grain.
  */
-import { THREE, loadBestTemplate, Robot3D } from '../lib/sf3d.js';
+import { THREE, loadBestTemplate, loadBattered, Robot3D } from '../lib/sf3d.js';
 import { EffectComposer } from '../lib/three-0.170.0/EffectComposer.js';
 import { RenderPass } from '../lib/three-0.170.0/RenderPass.js';
 import { UnrealBloomPass } from '../lib/three-0.170.0/UnrealBloomPass.js';
@@ -55,6 +55,9 @@ const isPhone = (function () {
 })();
 
 let template = null;
+let batteredTex = null;
+const MAX_DEBRIS = 24;
+const MAX_SMOKE = 90;
 let failed = false;
 let enabled = readPref(PREF_KEY, 'on') !== 'off';
 let qualityPref = readPref(QUALITY_KEY, 'auto');
@@ -65,6 +68,7 @@ function load() {
   if (!webglOK()) { failed = true; return; }
   if (template || failed) return;
   loadBestTemplate(MODEL_URLS).then(function (g) { template = g; }).catch(function () { failed = true; });
+  loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });
 }
 
 /* ---------- textures drawn in code ---------- */
@@ -614,6 +618,24 @@ function buildStage() {
   const sparks = [];
   for (let i = 0; i < MAX_SPARKS; i++) sparks.push({ life: 0, max: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color() });
 
+  /* smoke (soft sprites, normal blending) */
+  const smokeTex = canvasTex(64, 64, function (g, w) {
+    const grd = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    grd.addColorStop(0, 'rgba(200,200,205,0.55)');
+    grd.addColorStop(0.5, 'rgba(120,120,128,0.25)');
+    grd.addColorStop(1, 'rgba(60,60,66,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, w);
+  });
+  const smokeMat = new THREE.SpriteMaterial({ map: smokeTex, color: '#8a8a90', transparent: true, depthWrite: false, opacity: 0.5 });
+  const smoke = [];
+  for (let i = 0; i < MAX_SMOKE; i++) {
+    const sp = new THREE.Sprite(smokeMat.clone());
+    sp.visible = false;
+    scene.add(sp);
+    smoke.push({ s: sp, life: 0, max: 1, v: new THREE.Vector3(), grow: 1 });
+  }
+
   /* post-processing */
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -627,6 +649,7 @@ function buildStage() {
     renderer: renderer, scene: scene, camera: camera, key: key, flash: flash, haze: haze,
     composer: composer, bloom: bloom, finish: finish,
     sparks: sparks, sparkGeo: sparkGeo, flashes: flashes, flashGeo: flashGeo, seats: seats, led: led, dust: dust,
+    smoke: smoke,
     cam: { pos: new THREE.Vector3(0, 2, 7), look: new THREE.Vector3(0, 1, 0), shake: 0 },
     perf: { acc: 0, frames: 0, drops: 0 },
     quality: 'medium'
@@ -758,6 +781,123 @@ function makeFighter(entry, side) {
   r.root.add(rim);
   r.root.add(contactShadow());
   return r;
+}
+
+/* ---------- damage: smoke, debris, plates coming off ---------- */
+
+function puff(at, k, dark) {
+  const s = stage;
+  for (let i = 0; i < s.smoke.length; i++) {
+    const p = s.smoke[i];
+    if (p.life > 0) continue;
+    p.life = p.max = 0.9 + Math.random() * 0.9;
+    p.s.position.copy(at);
+    p.s.position.x += (Math.random() - 0.5) * 0.08;
+    p.s.position.z += (Math.random() - 0.5) * 0.08;
+    p.v.set((Math.random() - 0.5) * 0.25, 0.35 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25);
+    p.size = (0.12 + Math.random() * 0.12) * (k || 1);
+    p.grow = 1.4 + Math.random();
+    p.s.material.color.set(dark ? '#3a3a40' : '#8a8a90');
+    p.s.visible = true;
+    return;
+  }
+}
+
+function updateSmoke(dt) {
+  stage.smoke.forEach(function (p) {
+    if (p.life <= 0) return;
+    p.life -= dt;
+    if (p.life <= 0) { p.s.visible = false; return; }
+    p.s.position.addScaledVector(p.v, dt);
+    p.v.multiplyScalar(1 - 0.6 * dt);
+    const a = p.life / p.max;
+    const sz = p.size * (1 + (1 - a) * p.grow);
+    p.s.scale.set(sz, sz, sz);
+    p.s.material.opacity = 0.45 * a;
+  });
+}
+
+function throwPiece(node, name, dirX, dirZ, power) {
+  if (!fight || fight.debris.length >= MAX_DEBRIS) return;
+  const piece = node.knockOff(name);
+  if (!piece) return;
+  stage.scene.add(piece);
+  const sp = 1.6 + Math.random() * 1.4;
+  fight.debris.push({
+    o: piece, life: 0,
+    v: new THREE.Vector3(dirX * sp * power + (Math.random() - 0.5) * 0.8, 1.6 + Math.random() * 1.8 * power, dirZ * sp * power + (Math.random() - 0.5) * 0.8),
+    w: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+    rest: false
+  });
+  burst(piece.position.clone(), dirX >= 0 ? 1 : -1, false, true);
+  puff(piece.position, 1.4, true);
+}
+
+const qTmp = new THREE.Quaternion();
+const vTmp = new THREE.Vector3();
+function updateDebris(dt) {
+  const lim = RING_HALF + 0.2;
+  fight.debris.forEach(function (d) {
+    if (d.rest) return;
+    d.life += dt;
+    d.v.y -= 9.8 * dt;
+    d.o.position.addScaledVector(d.v, dt);
+    const wl = d.w.length();
+    if (wl > 1e-3) {
+      qTmp.setFromAxisAngle(vTmp.copy(d.w).divideScalar(wl), wl * dt);
+      d.o.quaternion.premultiply(qTmp);
+    }
+    // the mat, then the ropes
+    if (d.o.position.y < 0.05) {
+      d.o.position.y = 0.05;
+      if (d.v.y < 0) d.v.y *= -0.32;
+      d.v.x *= 0.62; d.v.z *= 0.62;
+      d.w.multiplyScalar(0.55);
+      if (Math.abs(d.v.y) < 0.25 && Math.hypot(d.v.x, d.v.z) < 0.15) { d.rest = true; d.v.set(0, 0, 0); }
+    }
+    if (Math.abs(d.o.position.x) > lim) { d.o.position.x = Math.sign(d.o.position.x) * lim; d.v.x *= -0.4; }
+    if (Math.abs(d.o.position.z) > lim) { d.o.position.z = Math.sign(d.o.position.z) * lim; d.v.z *= -0.4; }
+  });
+}
+
+// where a punch lands decides which plate it can break
+function pieceFor(move, hitSide) {
+  const s = hitSide > 0 ? 'R' : 'L';
+  if (move === 'uppercut') return Math.random() < 0.6 ? 'part_helmet' : 'part_crest';
+  if (move === 'hook') return Math.random() < 0.55 ? 'part_shoulder_' + s : (Math.random() < 0.5 ? 'part_helmet' : 'part_forearm_' + s);
+  return Math.random() < 0.5 ? 'part_chest_' + s : 'part_crest';
+}
+
+// health-driven wear while a robot fights on: battered look, smoke and joint sparks
+function wear(node, f, dt) {
+  if (node.isBag || !f.maxIntegrity) return;
+  const health = f.integrity / f.maxIntegrity;
+  if (batteredTex) node.setBattered(batteredTex, health < 0.5 || node.partsLeft().length < Object.keys(node.parts).length - 2);
+  node.smokeT = (node.smokeT || 0) - dt;
+  if (health < 0.35 && node.smokeT <= 0) {
+    node.smokeT = 0.12 + health * 0.6;
+    puff(node.jointWorld(Math.random() < 0.5 ? 'neck' : (Math.random() < 0.5 ? 'shoulderL' : 'shoulderR'), new THREE.Vector3()), 1, health < 0.15);
+  }
+  node.sparkT = (node.sparkT || 0) - dt;
+  if (health < 0.4 && node.sparkT <= 0) {
+    node.sparkT = 0.5 + Math.random() * 1.6;
+    const at = node.jointWorld(Math.random() < 0.5 ? 'shoulderL' : 'shoulderR', new THREE.Vector3());
+    smallSparks(at);
+  }
+}
+
+function smallSparks(at) {
+  const s = stage;
+  let made = 0;
+  for (let i = 0; i < s.sparks.length && made < 6; i++) {
+    const p = s.sparks[i];
+    if (p.life > 0) continue;
+    p.p.copy(at);
+    p.v.set((Math.random() - 0.5) * 2.5, 0.5 + Math.random() * 2, (Math.random() - 0.5) * 2.5);
+    p.max = p.life = 0.15 + Math.random() * 0.25;
+    p.c.set(Math.random() < 0.5 ? '#9fd8ff' : '#ffe08a').multiplyScalar(9);
+    made++;
+  }
 }
 
 /* ---------- effects ---------- */
@@ -954,7 +1094,11 @@ function updateCamera(st, dt, t) {
     fight.endT += dt;
     const W = fighterPos(st[result.winner], new THREE.Vector3());
     const a = fight.endT * 0.32 + (fight.endA || 0);
-    target = { pos: new THREE.Vector3(W.x + Math.sin(a) * 3.4, 1.7, W.z + Math.cos(a) * 3.4), look: W.clone().setY(1.25), fov: 42 };
+    // inside the ropes and above the top rope, so no rope crosses the lens
+    const R = 2.5;
+    const px = clamp(W.x + Math.sin(a) * R, -RING_HALF + 0.3, RING_HALF - 0.3);
+    const pz = clamp(W.z + Math.cos(a) * R, -RING_HALF + 0.3, RING_HALF - 0.3);
+    target = { pos: new THREE.Vector3(px, 2.15, pz), look: W.clone().setY(1.15), fov: 46 };
     k = 1 - Math.exp(-dt * 1.8);
   } else if (fight.cut && t < fight.cut.until) {
     target = fight.cut;
@@ -1025,7 +1169,7 @@ function start(wrap, opts) {
   stop();
   fight = {
     wrap: wrap, opts: opts, popups: [], size: { w: 1, h: 1 }, t: 0, endT: 0, lastX: {}, hitStop: 0, excite: 0,
-    me: opts.playerSide || null, cut: null, basis: null, basisShot: null, endA: Math.random() * 6.28,
+    me: opts.playerSide || null, cut: null, basis: null, basisShot: null, endA: Math.random() * 6.28, debris: [],
     red: makeFighter(opts.red, 'red'),
     blue: makeFighter(opts.blue, 'blue')
   };
@@ -1114,6 +1258,10 @@ function render(st, dt, paused) {
   fight.excite = Math.max(0, fight.excite - d * 0.8);
   poseOne(fight.red, st.red, st, 'red', poseDt);
   poseOne(fight.blue, st.blue, st, 'blue', poseDt);
+  wear(fight.red, st.red, d);
+  wear(fight.blue, st.blue, d);
+  updateDebris(d);
+  updateSmoke(d);
   updateCamera(st, d, fight.t);
   updateSparks(d);
   updateHall(d, fight.t, fight.excite);
@@ -1153,7 +1301,14 @@ function onEvent(e, st) {
         const sz = hx * sgn;
         hx = hx * 0.5 + sx * 0.85; hz = hz * 0.5 + sz * 0.85;
       }
+      def.hitMove = e.move;
       def.hitImpulse(hx, hz, e.blocked ? 0.25 : clamp(e.damage / 11, 0.35, 1.4), false);
+      // a heavy clean hit can break a plate off where it lands; more likely as the robot gets weaker
+      const health = D.maxIntegrity ? D.integrity / D.maxIntegrity : 1;
+      if (!e.blocked && (e.damage >= 9 || e.finisher) && health < 0.7) {
+        const chance = (e.finisher ? 0.9 : 0) + (0.75 - health) * 0.9;
+        if (Math.random() < chance) throwPiece(def, pieceFor(e.move, def.hitSide || 0), hx, hz, e.finisher ? 1.4 : 1);
+      }
     }
     stage.cam.shake = Math.max(stage.cam.shake, e.blocked ? 0.15 : clamp(e.damage / 18, 0.25, 0.8));
     // hit-stop scaled to the punch
@@ -1189,6 +1344,13 @@ function onEvent(e, st) {
       const dz = loser.root.position.z - w.root.position.z;
       const l = Math.hypot(dx, dz) || 1;
       loser.hitImpulse(dx / l, dz / l, 1.5, true);
+      // heavy destruction: the remaining plates fly off with sparks and a burst of smoke
+      const left = loser.partsLeft().filter(function (n) { return n.indexOf('shin') === -1 || Math.random() < 0.5; });
+      left.sort(function () { return Math.random() - 0.5; }).slice(0, 5).forEach(function (n) { throwPiece(loser, n, dx / l, dz / l, 1.5); });
+      const at = loser.jointWorld('neck', new THREE.Vector3());
+      for (let i = 0; i < 10; i++) puff(at, 2, true);
+      burst(at, dx >= 0 ? 1 : -1, false, true);
+      if (batteredTex) loser.setBattered(batteredTex, true);
     }
     fight.slow = 1.4;
     fight.flash = 0.8;
@@ -1210,6 +1372,11 @@ function stop() {
   if (stage.renderer.domElement.parentNode) stage.renderer.domElement.parentNode.removeChild(stage.renderer.domElement);
   fight.wrap.classList.remove('is-3d');
   stage.sparks.forEach(function (p) { p.life = 0; });
+  stage.smoke.forEach(function (p) { p.life = 0; p.s.visible = false; });
+  fight.debris.forEach(function (d) {
+    if (d.o.parent) d.o.parent.remove(d.o);
+    d.o.traverse(function (m) { if (m.geometry) m.geometry.dispose(); });
+  });
   fight = null;
 }
 
