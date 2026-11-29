@@ -1277,8 +1277,11 @@ a {
   box-shadow: inset 0 -1px 0 var(--line), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
 }
 
+/* one column that never grows past its share of the screen: a long name shortens, it does not push the bars out */
 .hud-side {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   min-width: 0;
 }
@@ -1289,6 +1292,7 @@ a {
   gap: 6px;
   min-height: 18px;
   font-family: var(--display);
+  min-width: 0;
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -1722,9 +1726,10 @@ a {
 .joy {
   position: relative;
   flex: none;
+  grid-column: 1 / -1;
   border-radius: 50%;
-  width: 136px !important;
-  height: 136px !important;
+  width: clamp(112px, 34vw, 136px) !important;
+  height: clamp(112px, 34vw, 136px) !important;
   border: 1px solid var(--line-2) !important;
   background:
     radial-gradient(circle, rgba(255, 255, 255, 0) 56%, rgba(255, 255, 255, 0.07) 57%, rgba(255, 255, 255, 0) 59%),
@@ -2587,6 +2592,8 @@ body::after {
   grid-column: 2;
   grid-row: 2;
   align-self: start;
+  max-width: 150px;
+  line-height: 1.25;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -2906,5 +2913,71 @@ body::after {
 
   .ctl.is-super {
     box-shadow: inset 0 0 0 2px var(--gold), 0 4px 0 #050608;
+  }
+}
+
+/* ==========================================================================
+   Release fixes (2026-11-29)
+   ========================================================================== */
+
+/* Phones: the YOU / CPU tag moves down to the row under the bars (the inner end, next to the clock),
+   so the name gets the whole width. The clock plate is a little narrower to give both sides room. */
+@media (max-width: 479px) {
+  .hud {
+    gap: 6px;
+  }
+
+  .hud-tag {
+    position: absolute;
+    bottom: 0;
+    padding: 1px 5px;
+    font-size: 9px;
+    line-height: 12px;
+  }
+
+  .hud-red .hud-tag {
+    right: 8px;
+  }
+
+  .hud-blue .hud-tag {
+    left: 8px;
+  }
+
+  .hud-mid {
+    min-width: 76px;
+    padding: 4px 8px 6px;
+  }
+
+  .hud-clock {
+    font-size: 24px;
+  }
+}
+
+/* the lobby robot in 3D (hero3d.js swaps the drawing for a canvas): it brings its own floor ring,
+   so the drawn turntable goes and only the light from above stays */
+.hero-robot.robot-view-3d {
+  background: radial-gradient(60% 70% at 50% 18%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 100%);
+  touch-action: pan-y;
+}
+
+/* a skill pressed without enough Energy: the key flashes red once, like the punch keys */
+.skill.is-empty {
+  animation: skill-empty 0.45s ease-out;
+}
+
+@keyframes skill-empty {
+  0% { border-color: var(--bad); box-shadow: inset 0 0 0 3px var(--bad), 0 4px 0 #050608; }
+  100% { border-color: var(--line-2); }
+}
+
+@media (min-aspect-ratio: 5/4) and (min-height: 560px) {
+  .combo-bonus {
+    max-width: 220px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skill.is-empty {
+    animation: none;
   }
 }
