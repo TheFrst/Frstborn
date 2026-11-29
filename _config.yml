@@ -1,0 +1,22 @@
+# GitHub Pages (Jekyll) settings for the Frstborn site.
+# Security check 14: source and raw files must never be published, even if they are in the repo.
+exclude:
+  - "*.blend"
+  - "*.blend1"
+  - "assets/3d/*.blend"
+  - "assets/3d/*.blend1"
+  - "**/*.blend"
+  - "*.psd"
+  - "*.kra"
+  - "*.md"
+  - "**/*.md"
+  - "raw/"
+  - "source/"
+  - "backup/"
+  - "media/"
+  - "_tmp/"
+  - "_tmp*"
+  - "*.bak"
+  - "*.mac-backup"
+  - ".env"
+  - ".env.*"
