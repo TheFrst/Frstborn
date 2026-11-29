@@ -319,13 +319,14 @@ function hazeCone(height, radius) {
 /* ---------- vignette + film grain (after tone mapping) ---------- */
 
 const FinishShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uGrain: { value: 0.035 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uGrain: { value: 0.035 }, uFlash: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: [
     'uniform sampler2D tDiffuse;',
     'uniform float uTime;',
     'uniform float uVignette;',
     'uniform float uGrain;',
+    'uniform float uFlash;',
     'varying vec2 vUv;',
     'float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime * 7.13) * 43758.5453); }',
     'void main() {',
@@ -334,6 +335,7 @@ const FinishShader = {
     '  float v = 1.0 - uVignette * smoothstep(0.25, 0.85, length(d * vec2(1.0, 1.15)) * 1.35);',
     '  c.rgb *= v;',
     '  c.rgb += (hash(vUv * 900.0) - 0.5) * uGrain;',
+    '  c.rgb = mix(c.rgb, vec3(1.0, 0.96, 0.88), uFlash);',
     '  gl_FragColor = c;',
     '}'
   ].join('\n')
@@ -1094,10 +1096,19 @@ function poseOne(node, f, st, side, dt) {
   node.setDamage(clamp(1 - health, 0, 1) * 0.8);
 }
 
+function timeScale() {
+  return fight && fight.slow > 0 ? 0.28 : 1;
+}
+
 function render(st, dt, paused) {
   if (!fight) return;
-  const d = paused ? 0 : dt / 1000;
+  const real = paused ? 0 : dt / 1000;
+  if (fight.slow > 0) fight.slow -= real;
+  const d = real * timeScale();
   fight.t += d;
+  fight.flash = Math.max(0, (fight.flash || 0) - real * 3);
+  stage.finish.uniforms.uFlash.value = fight.flash * 0.55;
+  if (!QUALITY[stage.quality].post && fight.flash > 0.05) stage.flash.intensity = Math.max(stage.flash.intensity, 30 * fight.flash);
   let poseDt = d;
   if (fight.hitStop > 0) { fight.hitStop -= d; poseDt = d * 0.15; }
   fight.excite = Math.max(0, fight.excite - d * 0.8);
@@ -1147,9 +1158,16 @@ function onEvent(e, st) {
     stage.cam.shake = Math.max(stage.cam.shake, e.blocked ? 0.15 : clamp(e.damage / 18, 0.25, 0.8));
     // hit-stop scaled to the punch
     if (!e.blocked) fight.hitStop = Math.max(fight.hitStop, e.move === 'uppercut' ? 0.12 : e.move === 'hook' ? 0.08 : 0.035);
-    if (!e.blocked && (e.move === 'uppercut' || e.damage >= 9 || e.combo >= 2) && !fight.cut && Math.random() < 0.7) {
+    if (e.finisher) {
+      // the finisher: slow motion, a white flash and the close-up, every time
+      fight.slow = 0.9;
+      fight.flash = 1;
+      stage.cam.shake = 1;
+      cutTo('impact', st, e.target);
+    } else if (!e.blocked && (e.move === 'uppercut' || e.damage >= 9 || e.combo >= 2) && !fight.cut && Math.random() < 0.7) {
       cutTo('impact', st, e.target);
     }
+    if (!e.blocked && !e.finisher && (e.move === 'uppercut' || e.damage >= 10)) fight.flash = Math.max(fight.flash || 0, 0.35);
     fight.excite = Math.min(1, fight.excite + (e.blocked ? 0.05 : big ? 0.35 : 0.12));
     const head = def.isBag ? tmpV2.set(wx(st[e.target].x), 2.1, wz(st[e.target].z || 500)) : def.headWorld(tmpV2);
     popup((e.blocked ? 'Block ' : '') + (Math.round(e.damage * 10) / 10).toFixed(1), head.add(new THREE.Vector3(0, 0.35, 0)), e.blocked ? 'block' : 'hit');
@@ -1172,6 +1190,8 @@ function onEvent(e, st) {
       const l = Math.hypot(dx, dz) || 1;
       loser.hitImpulse(dx / l, dz / l, 1.5, true);
     }
+    fight.slow = 1.4;
+    fight.flash = 0.8;
     stage.cam.shake = 1.1;
     fight.hitStop = 0.5;
     fight.excite = 1;
@@ -1213,6 +1233,7 @@ arena.stage3d = {
   start: start, render: render, onEvent: onEvent, stop: stop, setEnabled: setEnabled,
   setQuality: setQuality,
   floorBasis: function () { return fight && fight.basis ? fight.basis : null; },
+  timeScale: timeScale,
   quality: function () { return { setting: qualityPref, now: stage ? stage.quality : startQuality() }; },
   isActive: function () { return !!fight; }
 };

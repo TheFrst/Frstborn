@@ -34,8 +34,8 @@
   const ROUND_TICKS = ticks(60000);
   const BREAK_TICKS = ticks(10000);
   const INTRO_TICKS = ticks(1500);
-  const COUNT_TICKS = ticks(600);
-  const COUNT_TO = 8;
+  const COUNT_TICKS = ticks(450);
+  const COUNT_TO = 10;                                      // the ref counts 1 to 10; the robot is up at 10
   const KO_KNOCKDOWNS = 3;
   const GETUP_SHARE = { 1: 0.4, 2: 0.25 };
   const RECOVERY_TICKS = ticks(200);
@@ -44,7 +44,17 @@
   const STAGGER_TICKS = ticks(400);
   const DODGE_TICKS = ticks(300);
   const DODGE_SPEED = 240;                                  // px per second while back-stepping
-  const BUFFER_TICKS = ticks(150);                          // a press waits this long for the robot to be free
+  const BUFFER_TICKS = ticks(180);                          // a press waits this long for the robot to be free
+  const CANCEL_TICKS = ticks(110);                          // the end of a punch's recovery can be cut short by the next one
+  const SUPER_MAX = 100;
+  // Named chains: land these in a row (inside the combo window) for bonus damage on the last hit.
+  const CHAINS = [
+    { seq: ['jab', 'hook', 'uppercut'], name: '1-2-UPPERCUT', bonus: 0.4 },
+    { seq: ['jab', 'jab', 'hook'], name: '1-1-2', bonus: 0.3 },
+    { seq: ['hook', 'uppercut'], name: 'HOOK-UPPER', bonus: 0.25 },
+    { seq: ['hook', 'hook'], name: 'DOUBLE HOOK', bonus: 0.2 },
+    { seq: ['jab', 'jab', 'jab'], name: 'TRIPLE JAB', bonus: 0.15 }
+  ];
   const BLOCK_COST_PER_S = 6;
   const DODGE_COST = 15;
   const BREAK_INTEGRITY = 0.1;
@@ -97,7 +107,7 @@
     const f = {
       side: side, facing: side === 'red' ? 1 : -1, control: control, stats: stats,
       max10: max10, hp10: max10, energy: MAX_ENERGY, x: START_X[side], z: START_Z, yaw: side === 'red' ? 0 : Math.PI,
-      mx: 0, mz: 0, onRopes: false, kbx: 0, kbz: 0,
+      mx: 0, mz: 0, onRopes: false, kbx: 0, kbz: 0, superM: 0, chain: [], finisher: false, finishers: 0,
       action: 'idle', move: null, timer: 0, duration: 0, blocking: false, dir: 0,
       buffer: null, bufferLeft: 0, combo: 0, lastHitTick: -1e9,
       knockdowns: 0, kdCaused: 0, damage10: 0, thrown: 0, landed: 0, punchId: 0, brain: null
@@ -226,7 +236,7 @@
 
     function snapshot(f) {
       return {
-        side: f.side, facing: 1, x: f.x, z: f.z, onRopes: f.onRopes, energy: f.energy, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
+        side: f.side, facing: 1, x: f.x, z: f.z, onRopes: f.onRopes, energy: f.energy, superM: f.superM, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
         action: f.action, move: f.move, timerMs: f.timer * STEP_MS, punchId: f.punchId, blocking: f.blocking,
         stats: { power: f.stats.power, armour: f.stats.armour, speed: f.stats.speed, energy: f.stats.energy }
       };
@@ -256,12 +266,43 @@
       else setAction(f, 'idle');
     }
 
+    function findChain(list) {
+      for (let i = 0; i < CHAINS.length; i++) {
+        const c = CHAINS[i].seq;
+        if (list.length < c.length) continue;
+        let ok = true;
+        for (let j = 0; j < c.length; j++) if (list[list.length - c.length + j] !== c[j]) { ok = false; break; }
+        if (ok) return CHAINS[i];
+      }
+      return null;
+    }
+
+    function addSuper(f, amount) {
+      if (f.control === 'dummy') return;
+      const before = f.superM;
+      f.superM = Math.min(SUPER_MAX, f.superM + amount);
+      if (before < SUPER_MAX && f.superM >= SUPER_MAX) emit({ type: 'superReady', side: f.side });
+    }
+
     function applyHit(att, def, move, blocked) {
       const mv = MOVES[move];
-      att.combo = tick - att.lastHitTick <= COMBO_TICKS ? Math.min(COMBO_MAX, att.combo + 1) : 0;
+      const inCombo = tick - att.lastHitTick <= COMBO_TICKS;
+      att.combo = inCombo ? Math.min(COMBO_MAX, att.combo + 1) : 0;
       att.lastHitTick = tick;
+      // named chains count clean hits only
+      if (!inCombo) att.chain = [];
+      let chain = null;
+      if (!blocked) {
+        att.chain.push(move);
+        if (att.chain.length > 4) att.chain.shift();
+        chain = findChain(att.chain);
+        if (chain) att.chain = [];
+      }
+      const finisher = att.finisher;
+      att.finisher = false;
       const raw = mv.damage * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
-        (1 + 0.1 * att.combo) * (blocked ? mv.blocked : 1);
+        (1 + 0.1 * att.combo) * (chain ? 1 + chain.bonus : 1) * (finisher ? 2.2 : 1) *
+        (blocked ? (finisher ? 0.6 : mv.blocked) : 1);
       const dmg10 = Math.round(raw * 10);
       att.damage10 += dmg10;
       att.landed += 1;
@@ -276,14 +317,18 @@
         def.kbx += (def.x - att.x) / d * push;
         def.kbz += (def.z - att.z) / d * push;
       }
-      const stagger = !blocked && move === 'uppercut';
+      const stagger = finisher || (!blocked && move === 'uppercut');
       if (stagger) {
         setAction(def, 'stagger', STAGGER_TICKS);
         def.buffer = null;
         def.bufferLeft = 0;
       }
       emit({ type: 'hit', side: att.side, target: def.side, move: move, damage: dmg10 / 10,
-        blocked: blocked, combo: att.combo, stagger: stagger });
+        blocked: blocked, combo: att.combo, stagger: stagger, chain: chain ? chain.name : null, finisher: finisher });
+      if (chain) emit({ type: 'chain', side: att.side, name: chain.name, bonus: chain.bonus });
+      // the super meter: landing fills it, a good block fills the defender's a little
+      if (!finisher) addSuper(att, blocked ? 1 : dmg10 / 10 * 1.4);
+      if (blocked) addSuper(def, 4);
     }
 
     // Wind-ups that finish in the same step land at the same moment, so neither corner gets an edge.
@@ -298,7 +343,11 @@
       outcomes.forEach(function (o) { setAction(o.att, 'recover', RECOVERY_TICKS, o.move); });
       outcomes.forEach(function (o) {
         if (o.hit) applyHit(o.att, o.def, o.move, o.blocked);
-        else emit({ type: 'miss', side: o.att.side, move: o.move, dodged: o.dodged });
+        else {
+          if (o.dodged) addSuper(o.def, 7);
+          if (o.att.finisher) o.att.finisher = false;
+          emit({ type: 'miss', side: o.att.side, move: o.move, dodged: o.dodged });
+        }
       });
     }
 
@@ -334,7 +383,9 @@
         f.buffer = intent.press;
         f.bufferLeft = BUFFER_TICKS;
       }
-      if (f.action !== 'idle') return;
+      const canCancel = f.action === 'recover' && f.buffer &&
+        (f.buffer === 'dodge' || (f.move !== 'dodge' && f.timer <= CANCEL_TICKS));
+      if (f.action !== 'idle' && !canCancel) return;
       if (f.buffer) {
         const press = f.buffer;
         const cost = press === 'dodge' ? DODGE_COST : MOVES[press].energy;
@@ -349,12 +400,16 @@
           } else {
             f.punchId += 1;
             f.thrown += 1;
-            setAction(f, 'windup', windupTicks(press, f.stats.speed), press);
-            emit({ type: 'windup', side: f.side, move: press });
+            // a full super meter turns the next uppercut into the finisher
+            const fin = press === 'uppercut' && f.superM >= SUPER_MAX;
+            if (fin) { f.superM = 0; f.finisher = true; f.finishers += 1; }
+            setAction(f, 'windup', windupTicks(press, f.stats.speed) + (fin ? ticks(120) : 0), press);
+            emit({ type: 'windup', side: f.side, move: press, finisher: fin });
           }
           return;
         }
       }
+      if (f.action !== 'idle') return;                     // a failed cancel doesn't let you guard mid-recovery
       f.blocking = intent.block && f.energy > 0;
       f.mx = f.blocking ? 0 : intent.mx;
       f.mz = f.blocking ? 0 : intent.mz;
@@ -521,6 +576,7 @@
     function view(f) {
       return {
         side: f.side, control: f.control, x: f.x, z: f.z, yaw: f.yaw, onRopes: f.onRopes, aim: aim(f),
+        superM: f.superM, finisher: f.finisher,
         integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10, energy: f.energy,
         action: f.action, move: f.move,
         progress: f.duration ? 1 - f.timer / f.duration : 0, timerMs: f.timer * STEP_MS,
@@ -556,6 +612,8 @@
     RING: RING,
     MOVES: MOVES,
     DODGE_COST: DODGE_COST,
+    SUPER_MAX: SUPER_MAX,
+    CHAINS: CHAINS,
     rng: mulberry32
   };
 })();

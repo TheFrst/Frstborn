@@ -25,6 +25,7 @@
   const COST = { jab: 10, hook: 18, uppercut: 28, dodge: 15 };
   const WEIGHTS = { jab: 5, hook: 3, uppercut: 2 };
   const COMBO = ['jab', 'hook', 'uppercut'];
+  const COMBOS = [['jab', 'hook', 'uppercut'], ['jab', 'jab', 'hook'], ['hook', 'uppercut']];
   const COMBO_ENERGY = 56;
   const LOW_ENERGY = 30;
   const STYLES = {
@@ -75,7 +76,7 @@
         return;
       }
       if (p.combo && me.energy >= COMBO_ENERGY && rng() < 0.45 * S.comboK) {
-        mem.plan = COMBO.slice();
+        mem.plan = COMBOS[Math.floor(rng() * COMBOS.length)].slice();
         mem.dir = fwd;
         return;
       }
@@ -121,13 +122,19 @@
         if (pick && me.energy >= COST[pick]) return input(0, false, pick);
       }
 
+      // Full super meter: look for the finisher (an uppercut) when in reach.
+      if (me.superM >= 100 && L >= 2 && me.energy >= COST.uppercut && (me.action === 'idle' || me.action === 'recover')) {
+        if (v.gap <= REACH.uppercut - 5) return input(0, false, 'uppercut');
+        if (rng() < 0.5) return input(fwd, false, null);
+      }
+
       // A planned combo (level 4+): throw the next punch as soon as the last one is done.
       if (mem.plan.length) {
         const next = mem.plan[0];
         if (me.energy < COST[next]) {
           mem.plan = [];
         } else if (v.gap <= REACH[next] - 5) {
-          if (me.action === 'idle' || (me.action === 'recover' && me.timerMs <= 120)) {
+          if (me.action === 'idle' || (me.action === 'recover' && me.timerMs <= 100)) {
             mem.plan.shift();
             return input(0, false, next);
           }

@@ -32,6 +32,7 @@
   const PAD_PRESS = { 0: 'jab', 2: 'hook', 3: 'uppercut', 1: 'dodge' };
   const PAD_BLOCK = [4, 5, 6, 7];
   const END_DELAY_MS = 2600;
+  const TUTORIAL_KEY = 'fighttgthr-tutorial-v1';
   const MAX_PARTICLES = 90;
 
   /* ---------- sound ---------- */
@@ -208,6 +209,100 @@
     window.addEventListener('resize', measure);
     window.addEventListener('blur', releaseAll);
     buildJoystick();
+    buildFeel();
+  }
+
+  /* ---------- game feel: announcer, super meter, first-fight tutorial (looks styled by the Designer) ---------- */
+
+  function buildFeel() {
+    if (ui.announce) return;
+    const a = document.createElement('p');
+    a.className = 'announce';
+    a.setAttribute('aria-live', 'polite');
+    a.hidden = true;
+    a.style.cssText = 'position:absolute;left:0;right:0;top:20%;margin:0;text-align:center;pointer-events:none;' +
+      'transition:transform 0.18s ease-out, opacity 0.25s ease-out;';
+    ui.ringWrap.appendChild(a);
+    ui.announce = a;
+    ['red', 'blue'].forEach(function (side) {
+      const box = ui.side[side].box;
+      const bar = document.createElement('div');
+      bar.className = 'bar bar-super';
+      bar.setAttribute('aria-label', 'Super meter');
+      const fill = document.createElement('span');
+      fill.className = 'bar-fill';
+      fill.style.width = '0%';
+      bar.appendChild(fill);
+      const en = box.querySelector('.bar-en');
+      if (en && en.parentNode) en.parentNode.insertBefore(bar, en.nextSibling);
+      else box.appendChild(bar);
+      ui.side[side].superBar = bar;
+      ui.side[side].superFill = fill;
+    });
+  }
+
+  function announce(text, kind, ms) {
+    if (!run || !ui.announce) return;
+    const a = ui.announce;
+    a.textContent = text;
+    a.className = 'announce' + (kind ? ' announce-' + kind : '');
+    a.hidden = false;
+    a.style.opacity = '1';
+    a.style.transform = 'scale(1.25)';
+    void a.offsetWidth;
+    a.style.transform = 'scale(1)';
+    run.announceUntil = performance.now() + (ms || 1100);
+  }
+
+  function tutorialSeen() {
+    try { return localStorage.getItem(TUTORIAL_KEY) === 'done'; } catch (e) { return true; }
+  }
+
+  function showTutorial() {
+    const box = document.createElement('div');
+    box.className = 'tutorial';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'tutorial-title');
+    box.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;' +
+      'background:rgba(5,6,10,0.72);padding:16px;';
+    const card = document.createElement('div');
+    card.className = 'tutorial-card';
+    card.style.cssText = 'max-width:340px;width:100%;';
+    const h = document.createElement('p');
+    h.id = 'tutorial-title';
+    h.className = 'tutorial-title';
+    h.textContent = 'How to fight';
+    card.appendChild(h);
+    const list = document.createElement('ul');
+    list.className = 'tutorial-list';
+    [
+      'Move: drag the stick (or W A S D). Your robot always turns to face the other one.',
+      'Jab is fast, Hook hits harder, Uppercut stuns. Punches only land in reach and in front of you.',
+      'Hold Block to take less damage. Dodge steps back so punches miss.',
+      'Chain hits: Jab, Jab, Hook or Jab, Hook, Uppercut for bonus damage.',
+      'Land hits to fill the super meter. When it glows, your next Uppercut is the finisher.'
+    ].forEach(function (t) {
+      const li = document.createElement('li');
+      li.textContent = t;
+      list.appendChild(li);
+    });
+    card.appendChild(list);
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn btn-big';
+    go.textContent = 'Got it, fight!';
+    card.appendChild(go);
+    box.appendChild(card);
+    ui.root.appendChild(box);
+    run.tutorial = true;
+    go.addEventListener('click', function () {
+      try { localStorage.setItem(TUTORIAL_KEY, 'done'); } catch (e) { /* storage blocked: show again next time */ }
+      box.remove();
+      if (run) { run.tutorial = false; run.last = performance.now(); }
+    });
+    go.focus();
+    run.tutorialEl = box;
   }
 
   /* ---------- virtual joystick (left thumb, 8-way and analogue) ---------- */
@@ -770,6 +865,18 @@
           break;
         case 'hit':
           onHit(e, st);
+          if (e.finisher && !e.blocked) announce('STEEL BREAKER!', 'super', 1500);
+          else if (!e.blocked && e.move === 'uppercut' && e.damage >= 11) announce('HUGE UPPERCUT!', 'hot');
+          else if (!e.blocked && e.move === 'hook' && e.damage >= 10) announce('BIG HOOK!', 'hot');
+          break;
+        case 'chain':
+          announce(e.name + '!', 'combo', 1000);
+          break;
+        case 'superReady':
+          if (e.side === run.playerSide) announce('SUPER READY: UPPERCUT!', 'super', 1400);
+          break;
+        case 'windup':
+          if (e.finisher) announce('FINISHER!', 'super', 900);
           break;
         case 'miss':
           if (!run.s3) popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
@@ -777,6 +884,7 @@
           break;
         case 'knockdown':
           banner('Knockdown!', 1400, 'hot');
+          announce('KNOCKDOWN!', 'hot', 1400);
           sound.play('crowd');
           break;
         case 'count':
@@ -789,6 +897,7 @@
         case 'ko':
           showCount(0);
           banner('KO!', END_DELAY_MS, 'hot');
+          announce('K.O.!', 'hot', END_DELAY_MS);
           sound.play('crowd');
           break;
         case 'roundEnd':
@@ -1058,6 +1167,14 @@
         h.en.style.width = enKey + '%';
       }
       setText(h.intText, String(Math.ceil(f.integrity)));
+      if (h.superFill) {
+        const sp = Math.max(0, Math.min(100, f.superM || 0)).toFixed(0);
+        if (run.cache[side + 'sp'] !== sp) {
+          run.cache[side + 'sp'] = sp;
+          h.superFill.style.width = sp + '%';
+          h.superBar.classList.toggle('is-full', Number(sp) >= 100);
+        }
+      }
       h.kd.forEach(function (mark, i) { mark.classList.toggle('is-on', i < f.knockdowns); });
       if (!h.combo.hidden && now > (run.comboUntil[side] || 0)) h.combo.hidden = true;
     });
@@ -1076,14 +1193,22 @@
       });
     }
     if (!ui.banner.hidden && now > run.bannerUntil) ui.banner.hidden = true;
+    if (ui.announce && !ui.announce.hidden && now > (run.announceUntil || 0)) {
+      ui.announce.style.opacity = '0';
+      if (now > (run.announceUntil || 0) + 300) ui.announce.hidden = true;
+    }
+    if (run.playerSide && ui.buttons.uppercut) {
+      ui.buttons.uppercut.classList.toggle('is-super', (st[run.playerSide].superM || 0) >= 100);
+    }
   }
 
   function frame(now) {
     if (!run) return;
     const dt = Math.min(MAX_FRAME_MS, Math.max(0, now - run.last));
     run.last = now;
-    if (!run.paused) {
-      run.acc += dt;
+    if (!run.paused && !run.tutorial) {
+      const ts = run.s3 && arena.stage3d.timeScale ? arena.stage3d.timeScale() : 1;
+      run.acc += dt * ts;
       while (run.acc >= STEP_MS) {
         run.acc -= STEP_MS;
         const events = run.engine.step(playerInputs());
@@ -1092,7 +1217,7 @@
     }
     const st = run.engine.state();
     if (run.s3) {
-      arena.stage3d.render(st, dt, run.paused);
+      arena.stage3d.render(st, dt, run.paused || run.tutorial);
     } else {
       updateCamera(st, dt);
       poseRobot(run.nodes.red, st.red, now, run.paused ? 0 : dt);
@@ -1165,6 +1290,12 @@
     run.s3 = false;
     try { run.s3 = !!(arena.stage3d && arena.stage3d.start(ui.ringWrap, Object.assign({ playerSide: playerSide }, opts))); } catch (err) { run.s3 = false; }
     showJoystick(run.s3 && !!playerSide);
+    if (ui.announce) ui.announce.hidden = true;
+    ['red', 'blue'].forEach(function (side) {
+      const h = ui.side[side];
+      if (h.superFill) { h.superFill.style.width = '0%'; h.superBar.classList.remove('is-full'); }
+    });
+    if (playerSide && opts.mode !== 'practice' && !tutorialSeen()) showTutorial();
     handleEvents(engine.step({}), engine.state());
     run.raf = requestAnimationFrame(frame);
   }
@@ -1174,6 +1305,7 @@
     cancelAnimationFrame(run.raf);
     releaseAll();
     if (run.s3 && arena.stage3d) arena.stage3d.stop();
+    if (run.tutorialEl) run.tutorialEl.remove();
     run = null;
     if (ui.root) {
       ui.root.hidden = true;
