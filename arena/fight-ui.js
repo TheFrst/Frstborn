@@ -20,7 +20,6 @@
   const BODY_HALF = 70;
   const CORNER = { red: '#ff4d4d', blue: '#3d9bff' };
   const COST = { jab: 10, hook: 18, uppercut: 28, dodge: 15 };
-  const PUNCH_REACH = { jab: [46, 0], hook: [36, -14], uppercut: [22, -46] };
   const HIT_HEIGHT = { jab: 225, hook: 235, uppercut: 255 };
   const HOLDS = ['left', 'right', 'block'];
   const KEYS = { a: 'left', d: 'right', s: 'block', j: 'jab', k: 'hook', l: 'uppercut', ' ': 'dodge' };
@@ -424,9 +423,102 @@
     });
   }
 
-  function armRef(art, part) {
-    const el = art.querySelector('[data-part="' + part + '"]');
-    return el ? { el: el, base: el.getAttribute('transform') || '', last: '' } : null;
+  /* ---------- the robot's skeleton ---------- */
+  // SF.drawRobot draws each part as one flat piece. Here the arms are cut at the elbow and the legs are split in
+  // two, so every joint (shoulder, elbow, waist, neck, hips) can turn on its own. Drawing only: the fight logic
+  // never reads any of this.
+
+  // Shoulder (s) and elbow (e) of each arm picture, as fractions (x, y) of the picture box.
+  const ARM_JOINTS = {
+    spring_arms: { s: [0.70, 0.10], e: [0.39, 0.49] },
+    piston_arms: { s: [0.55, 0.08], e: [0.41, 0.43] },
+    long_reach_arms: { s: [0.78, 0.06], e: [0.58, 0.50] },
+    heavy_arms: { s: [0.45, 0.08], e: [0.35, 0.42] }
+  };
+  const ARM_BOX = [20, 77, 39, 110];                    // the box of a left arm picture in the 200x260 drawing
+  const WAIST = [100, 162];
+  const NECK = [100, 70];
+  const HIPS = { left: [78, 162], right: [122, 162] };
+  const HIP_PIVOT_Y = -99;                              // the hips in ring units, above the feet line
+  let rigCount = 0;
+
+  function ownKey(table, key) { return Object.prototype.hasOwnProperty.call(table, key); }
+
+  function childPart(parent, name) {
+    const list = parent.children;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].getAttribute('data-part') === name) return list[i];
+    }
+    return null;
+  }
+
+  function clipBox(defs, id, x, y, w, h) {
+    const cp = svgEl(defs, 'clipPath', { id: id });
+    svgEl(cp, 'rect', { x: x, y: y, width: w, height: h });
+    return 'url(#' + id + ')';
+  }
+
+  // Cut an arm in two: the upper arm turns at the shoulder, the forearm (and hand) turns at the elbow.
+  function rigArm(defs, el, armId, mirrored, uid) {
+    const img = el.querySelector('image');
+    const box = img ? [parseFloat(img.getAttribute('x')), parseFloat(img.getAttribute('y')),
+      parseFloat(img.getAttribute('width')), parseFloat(img.getAttribute('height'))] : ARM_BOX;
+    const j = ownKey(ARM_JOINTS, armId) ? ARM_JOINTS[armId] : ARM_JOINTS.spring_arms;
+    let sx = box[0] + box[2] * j.s[0];
+    const sy = box[1] + box[3] * j.s[1];
+    let ex = box[0] + box[2] * j.e[0];
+    const ey = box[1] + box[3] * j.e[1];
+    if (mirrored) { sx = 200 - sx; ex = 200 - ex; }
+    const kids = Array.prototype.slice.call(el.childNodes);
+    const upper = svgEl(el, 'g');
+    const upperClip = svgEl(upper, 'g', { 'clip-path': clipBox(defs, uid + '-u', -60, -60, 320, ey + 2.5 + 60) });
+    kids.forEach(function (k) { upperClip.appendChild(k); });
+    const lower = svgEl(upper, 'g');
+    const lowerClip = svgEl(lower, 'g', { 'clip-path': clipBox(defs, uid + '-l', -60, ey - 2.5, 320, 400) });
+    kids.forEach(function (k) { lowerClip.appendChild(k.cloneNode(true)); });
+    // A little metal joint hides the seam while the elbow is bent.
+    const cap = svgEl(upper, 'g', { opacity: 0 });
+    svgEl(cap, 'circle', { cx: ex, cy: ey, r: 5.4, fill: '#9aa2b1', stroke: INK, 'stroke-width': 1.4 });
+    svgEl(cap, 'circle', { cx: ex, cy: ey, r: 2.2, fill: '#3d4453', stroke: 'none' });
+    return { upper: upper, lower: lower, cap: cap, s: [sx, sy], e: [ex, ey], cache: {} };
+  }
+
+  function rigRobot(art, side, design) {
+    const robot = art.querySelector('[data-part="robot"]');
+    if (!robot) return null;
+    const defs = art.querySelector('defs') || svgEl(art, 'defs');
+    const uid = 'rig' + (++rigCount);
+    const parts = design.parts || {};
+    const rig = { torso: null, head: childPart(robot, 'head'), near: null, far: null, legL: null, legR: null, cache: {} };
+
+    // Legs: two halves, each turning at its own hip (the track base stays one piece).
+    const legsEl = childPart(robot, 'legs');
+    if (legsEl && parts.legs !== 'track_base') {
+      const kids = Array.prototype.slice.call(legsEl.childNodes);
+      rig.legL = svgEl(legsEl, 'g');
+      const leftClip = svgEl(rig.legL, 'g', { 'clip-path': clipBox(defs, uid + '-ll', -60, -60, 160, 460) });
+      kids.forEach(function (k) { leftClip.appendChild(k); });
+      rig.legR = svgEl(legsEl, 'g');
+      const rightClip = svgEl(rig.legR, 'g', { 'clip-path': clipBox(defs, uid + '-lr', 100, -60, 160, 460) });
+      kids.forEach(function (k) { rightClip.appendChild(k.cloneNode(true)); });
+    }
+
+    // Arms: the one nearest the opponent is the near arm (the back arm picture is the mirrored one).
+    const nearName = side === 'red' ? 'arm-back' : 'arm-front';
+    const farName = side === 'red' ? 'arm-front' : 'arm-back';
+    const nearEl = childPart(robot, nearName);
+    const farEl = childPart(robot, farName);
+    if (nearEl) rig.near = rigArm(defs, nearEl, parts.arms, nearName === 'arm-back', uid + 'n');
+    if (farEl) rig.far = rigArm(defs, farEl, parts.arms, farName === 'arm-back', uid + 'f');
+
+    // Everything above the hips turns together at the waist.
+    const torso = svgEl(robot, 'g');
+    ['arm-back', 'body', 'hip-skirt', 'head', 'arm-front'].forEach(function (name) {
+      const el = childPart(robot, name);
+      if (el) torso.appendChild(el);
+    });
+    rig.torso = torso;
+    return rig;
   }
 
   function drawBag(pose) {
@@ -448,8 +540,8 @@
     const g = svgEl(layer, 'g');
     const shadow = svgEl(g, 'ellipse', { cx: 0, cy: 2, rx: 86, ry: 11, fill: '#000000', opacity: 0.45 });
     const pose = svgEl(g, 'g');
-    const node = { side: side, g: g, pose: pose, shadow: shadow, arms: null, bag: null, fall: 0, recoil: 0,
-      swing: 0, swingV: 0, cache: {} };
+    const node = { side: side, g: g, pose: pose, shadow: shadow, rig: null, bag: null, fall: 0, recoil: 0,
+      swing: 0, swingV: 0, cache: {}, sp: {}, lastX: 0, walkPhase: 0, walkAmt: 0 };
     if (entry.dummy) {
       node.bag = drawBag(pose);
     } else {
@@ -458,10 +550,11 @@
       });
       SF.drawRobot(art, entry.design);
       stripStage(art);
-      node.arms = {
-        near: armRef(art, side === 'red' ? 'arm-back' : 'arm-front'),
-        far: armRef(art, side === 'red' ? 'arm-front' : 'arm-back')
-      };
+      try {
+        node.rig = rigRobot(art, side, entry.design);
+      } catch (err) {
+        node.rig = null;                                  // fall back to a stiff robot rather than no robot
+      }
     }
     const d = side === 'red' ? 1 : -1;
     node.guard = svgEl(pose, 'path', {
@@ -619,41 +712,168 @@
     return value < target ? Math.min(target, value + amount) : Math.max(target, value - amount);
   }
 
+  // Joint angles are in degrees and "forward" means toward the opponent. They are turned into SVG rotations
+  // (which depend on the side the robot faces) only where they are applied.
+  const GUARD = { nS: 14, nE: 95, fS: 14, fE: 78, lean: 0, lead: 0 };
+  const BLOCK = { nS: 34, nE: 142, fS: 28, fE: 150 };
+  // Each punch has a chamber (C: the arm loads up) and an extended pose (X: the moment it lands).
+  const PUNCHES = {
+    jab: { C: { nS: -6, nE: 150, lean: -4, lead: -6 }, X: { nS: 84, nE: 4, lean: 8, lead: 16 }, lunge: 26, rise: 0, crouch: 0 },
+    hook: { C: { nS: 66, nE: 82, lean: -8, lead: -4 }, X: { nS: 98, nE: 28, lean: 12, lead: 14 }, lunge: 20, rise: 0, crouch: 0 },
+    uppercut: { C: { nS: -40, nE: 55, lean: -6, lead: -10 }, X: { nS: 100, nE: 25, lean: 14, lead: 18 }, lunge: 14, rise: -10, crouch: 12 }
+  };
+  const FALL_MS = 800;
+  const RISE_MS = 700;
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp01(t) { return Math.max(0, Math.min(1, t)); }
+  function smooth(t) { t = clamp01(t); return t * t * (3 - 2 * t); }
+  function bell(t) { return Math.sin(Math.PI * clamp01(t)); }
+
+  // Falling: slow at first, faster as it drops, then one small bounce on the canvas.
+  function fallCurve(t) {
+    if (t >= 1) return 1;
+    const k = 0.8;
+    if (t < k) return Math.pow(t / k, 2.2);
+    return 1 - 0.07 * Math.sin(Math.PI * (t - k) / (1 - k));
+  }
+
+  // A joint with some give in it: it chases its target and overshoots a little, like a real hinge.
+  function spring(node, key, target, dt, k, c) {
+    const st = node.sp[key] || (node.sp[key] = [0, 0]);
+    let left = Math.min(dt, 120);
+    while (left > 0) {
+      const h = Math.min(left, 8);
+      st[1] += ((target - st[0]) * k - st[1] * c) * h;
+      st[0] += st[1] * h;
+      left -= h;
+    }
+    return st[0];
+  }
+
   function poseRobot(node, f, now, dt) {
     const dir = node.side === 'red' ? 1 : -1;
-    let rot = 0;
-    let sink = 0;
-    let shift = 0;
-    let near = [0, 0];
-    let far = [0, 0];
-    node.fall = approach(node.fall, f.action === 'down' ? 1 : 0, dt / (f.action === 'down' ? 550 : 380));
+    const P = { lean: 0, head: 0, nS: GUARD.nS, nE: GUARD.nE, fS: GUARD.fS, fE: GUARD.fE, lead: 0, back: 0,
+      rot: 0, sink: 0, shift: 0, squash: 1 };
+    const down = f.action === 'down';
+    let F = 0;
+    let falling = false;
     node.recoil = Math.max(0, node.recoil - dt / 220);
 
     if (!node.bag) {
-      if (f.action === 'windup') {
-        const p = f.progress;
-        rot -= 4 * p * dir;
-        near = [-12 * p * dir, f.move === 'uppercut' ? 14 * p : 4 * p];
-      } else if (f.action === 'recover' && PUNCH_REACH[f.move]) {
-        const e = 1 - f.progress;
-        near = [PUNCH_REACH[f.move][0] * e * dir, PUNCH_REACH[f.move][1] * e];
-        rot += 6 * e * dir;
-      } else if (f.action === 'dodge') {
-        rot -= 12 * dir;
-      } else if (f.action === 'recover' && f.move === 'dodge') {
-        rot -= 12 * (1 - f.progress) * dir;
+      const r = node.recoil;
+      // How far down it is: 0 standing, 1 lying. Down is quick, getting up is slower.
+      node.fall = down ? Math.min(1, node.fall + dt / FALL_MS) : Math.max(0, node.fall - dt / RISE_MS);
+      falling = down && node.fall < 1;
+      F = down ? fallCurve(node.fall) : smooth(node.fall);
+
+      // Walking: the legs swing as far as the robot actually moves.
+      const dx = f.x - node.lastX;
+      node.lastX = f.x;
+      const speed = dt > 0 ? Math.abs(dx) / dt : 0;
+      node.walkAmt += ((f.action === 'idle' && speed > 0.02 ? 1 : 0) - node.walkAmt) * Math.min(1, dt / 90);
+      node.walkPhase += Math.abs(dx) * 0.05;
+      const w = Math.sin(node.walkPhase) * node.walkAmt;
+      P.lead += 13 * w;
+      P.back -= 13 * w;
+      P.nS -= 5 * w;
+      P.fS += 5 * w;
+      P.sink -= Math.abs(Math.cos(node.walkPhase)) * 3 * node.walkAmt;
+
+      // Breathing: the guard rises and falls a touch.
+      const breath = Math.sin(now / 340 + (dir > 0 ? 0 : 1.7));
+      P.nE += 3 * breath;
+      P.fE -= 3 * breath;
+      if (!down) P.sink += breath * 1.6;
+
+      if ((f.action === 'windup' || (f.action === 'recover' && f.move !== 'dodge')) && PUNCHES[f.move]) {
+        const pn = PUNCHES[f.move];
+        let ext;
+        let load = 0;
+        let strike = 0;
+        if (f.action === 'windup') {
+          const p = f.progress;
+          load = smooth(p / 0.6);                           // the arm loads up...
+          strike = p < 0.6 ? 0 : Math.pow((p - 0.6) / 0.4, 1.6);   // ...then snaps out to land exactly at the end
+          ext = strike;
+        } else {
+          const q = f.progress;
+          ext = q < 0.22 ? 1 : 1 - smooth((q - 0.22) / 0.78);       // hold a moment, then pull back
+        }
+        const pick = function (key, rest) {
+          if (f.action === 'windup') return lerp(lerp(rest, pn.C[key], load), pn.X[key], strike);
+          return lerp(rest, pn.X[key], ext);
+        };
+        P.nS = pick('nS', GUARD.nS);
+        P.nE = pick('nE', GUARD.nE);
+        P.lean = pick('lean', 0);
+        P.lead = pick('lead', 0) + P.lead * (1 - ext);
+        P.back -= 6 * ext;
+        P.fS = GUARD.fS - 6 * ext;
+        P.fE = GUARD.fE + 12 * ext;                        // the other fist stays tucked by the chin
+        P.shift += pn.lunge * ext;
+        P.sink += pn.rise * ext + pn.crouch * load * (1 - strike);   // an uppercut dips, then drives up
+        P.squash = 1 - 0.05 * ext;
+      } else if (f.action === 'dodge' || (f.action === 'recover' && f.move === 'dodge')) {
+        const k = f.action === 'dodge' ? 1 : 1 - f.progress;
+        P.lean -= 16 * k;
+        P.head -= 12 * k;
+        P.rot -= 5 * k;
+        P.lead -= 14 * k;
+        P.back += 8 * k;
+        P.nS += 10 * k;
+        P.fS += 10 * k;
       } else if (f.action === 'stagger') {
-        rot += Math.sin(now / 28) * 5 - 3 * dir;
+        const p = f.progress;
+        const k = 1 - p;
+        P.lean -= 16 * k + 6 * Math.sin(p * 16) * k;       // reeling back, then wobbling
+        P.head -= 30 * k * k;
+        P.sink += 14 * bell(p);                            // the knees dip
+        P.lead -= 12 * k;
+        P.back += 8 * k;
+        P.nS -= 35 * k;
+        P.nE += 20 * k;
+        P.fS -= 25 * k;
+        P.shift -= 10 * k;
       }
+
       if (f.blocking) {
-        near = [-10 * dir, -34];
-        far = [10 * dir, -34];
+        P.nS = BLOCK.nS;
+        P.nE = BLOCK.nE;
+        P.fS = BLOCK.fS;
+        P.fE = BLOCK.fE;
+        P.lean -= 3;
+        P.sink += 5;
       }
-      if (f.action !== 'down') sink += Math.sin(now / 260 + (dir > 0 ? 0 : 1.7)) * 2;
-      rot -= 7 * node.recoil * dir;
-      shift -= 16 * node.recoil * dir;
-      rot -= 26 * node.fall * dir;
-      sink += 56 * node.fall;
+
+      // A hit pushes the robot back, snaps the head and makes the arms flinch.
+      P.rot -= 7 * r;
+      P.shift -= 16 * r;
+      P.head -= 30 * r;
+      P.lean -= 9 * r;
+      P.nS -= 10 * r;
+      P.fS -= 14 * r;
+
+      // Knockdown: knees buckle, the arms fly out, then the whole robot folds at the hips and lands with a bounce.
+      if (F > 0) {
+        const t = node.fall;
+        const flail = (falling ? 1 : 0.35) * bell(t);
+        P.rot -= 80 * F;
+        P.sink += 40 * F + 16 * bell(t * 2);
+        P.head -= 12 * F;
+        P.lean -= 4 * F;
+        P.nS = lerp(P.nS, 14 - 100 * flail, 0.15 + 0.85 * Math.max(F, flail));
+        P.nE = lerp(P.nE, 30 + 30 * flail, F);
+        P.fS = lerp(P.fS, 22 - 85 * flail, 0.15 + 0.85 * Math.max(F, flail));
+        P.fE = lerp(P.fE, 45 - 20 * flail, F);
+        P.lead = lerp(P.lead, 12 + 38 * flail, F);
+        P.back = lerp(P.back, -10 + 25 * flail, F);
+        if (F >= 1 && down) {                              // lying there: slow breathing and the odd twitch
+          P.nS += 3 * Math.sin(now / 520);
+          P.fS += 3 * Math.sin(now / 610 + 1);
+          P.head += 2 * Math.sin(now / 700);
+        }
+      }
     } else {
       // The practice bag swings on a spring.
       node.swingV += (-0.00012 * node.swing - 0.006 * node.swingV) * dt;
@@ -661,21 +881,35 @@
       setAttr(node.bag, 'transform', 'rotate(' + (node.swing * 57.3).toFixed(2) + ' 0 -326)', node.cache, 'bag');
     }
 
-    setAttr(node.g, 'transform', 'translate(' + (f.x + shift).toFixed(1) + ' ' + GROUND_Y + ')', node.cache, 'g');
-    setAttr(node.pose, 'transform', 'translate(0 ' + sink.toFixed(1) + ') rotate(' + rot.toFixed(2) + ')', node.cache, 'pose');
+    setAttr(node.g, 'transform', 'translate(' + (f.x + dir * P.shift).toFixed(1) + ' ' + GROUND_Y + ')', node.cache, 'g');
+    setAttr(node.pose, 'transform', 'translate(0 ' + P.sink.toFixed(1) + ') rotate(' + (dir * P.rot).toFixed(2) + ' 0 ' + HIP_PIVOT_Y + ')', node.cache, 'pose');
     setAttr(node.guard, 'opacity', f.blocking ? '0.6' : '0', node.cache, 'guard');
-    setAttr(node.shadow, 'rx', (86 + 40 * node.fall).toFixed(1), node.cache, 'shadow');
-    if (node.arms) {
-      [['near', near], ['far', far]].forEach(function (pair) {
-        const arm = node.arms[pair[0]];
-        if (!arm) return;
-        const t = 'translate(' + pair[1][0].toFixed(1) + ' ' + pair[1][1].toFixed(1) + ') ' + arm.base;
-        if (arm.last !== t) {
-          arm.last = t;
-          arm.el.setAttribute('transform', t);
-        }
-      });
+    setAttr(node.shadow, 'rx', (86 + 90 * F).toFixed(1), node.cache, 'shadow');
+    setAttr(node.shadow, 'cx', (-dir * 55 * F).toFixed(1), node.cache, 'shadowx');
+
+    const J = node.rig;
+    if (!J) return;
+    const lean = spring(node, 'lean', P.lean, dt, 0.0006, 0.028);
+    const head = spring(node, 'head', P.head, dt, 0.0009, 0.027);
+    setAttr(J.torso, 'transform', 'translate(' + WAIST[0] + ' ' + WAIST[1] + ') rotate(' + (dir * lean).toFixed(2) +
+      ') scale(' + P.squash.toFixed(3) + ' 1) translate(' + (-WAIST[0]) + ' ' + (-WAIST[1]) + ')', J.cache, 'torso');
+    if (J.head) {
+      setAttr(J.head, 'transform', 'rotate(' + (dir * head).toFixed(2) + ' ' + NECK[0] + ' ' + NECK[1] + ')', J.cache, 'head');
     }
+    [[J.near, P.nS, P.nE], [J.far, P.fS, P.fE]].forEach(function (a) {
+      const arm = a[0];
+      if (!arm) return;
+      setAttr(arm.upper, 'transform', 'rotate(' + (-dir * a[1]).toFixed(2) + ' ' + arm.s[0].toFixed(1) + ' ' + arm.s[1].toFixed(1) + ')', arm.cache, 'u');
+      setAttr(arm.lower, 'transform', 'rotate(' + (-dir * a[2]).toFixed(2) + ' ' + arm.e[0].toFixed(1) + ' ' + arm.e[1].toFixed(1) + ')', arm.cache, 'l');
+      setAttr(arm.cap, 'opacity', clamp01(Math.abs(a[2]) / 14).toFixed(2), arm.cache, 'c');
+    });
+    // The lead leg is the one nearest the opponent; a forward step turns it forward at the hip.
+    const leadLeg = dir > 0 ? J.legR : J.legL;
+    const backLeg = dir > 0 ? J.legL : J.legR;
+    const leadHip = dir > 0 ? HIPS.right : HIPS.left;
+    const backHip = dir > 0 ? HIPS.left : HIPS.right;
+    if (leadLeg) setAttr(leadLeg, 'transform', 'rotate(' + (-dir * P.lead).toFixed(2) + ' ' + leadHip[0] + ' ' + leadHip[1] + ')', J.cache, 'll');
+    if (backLeg) setAttr(backLeg, 'transform', 'rotate(' + (-dir * P.back).toFixed(2) + ' ' + backHip[0] + ' ' + backHip[1] + ')', J.cache, 'bl');
   }
 
   function measure() {
