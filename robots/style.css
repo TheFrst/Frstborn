@@ -1529,7 +1529,9 @@ p {
 .loadout-meta {
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text-2);
+  text-wrap: balance;
 }
 
 .skill-list {
@@ -1578,7 +1580,6 @@ p {
   display: grid;
   gap: 4px;
   min-width: 0;
-  padding-right: 56px;
 }
 
 .skill-card-name {
@@ -1586,7 +1587,17 @@ p {
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.04em;
+  line-height: 1.25;
   text-transform: uppercase;
+}
+
+.skill-card .chips {
+  margin-top: 2px;
+}
+
+.skill-card .chip {
+  padding: 2px 6px;
+  font-size: 10.5px;
 }
 
 .skill-card-blurb {
@@ -1626,13 +1637,38 @@ p {
   display: block;
 }
 
+/* a card with a badge keeps its name clear of the top right corner */
+.skill-card.is-picked .skill-card-name,
+.skill-card.is-locked .skill-card-name {
+  padding-right: 68px;
+}
+
+/* not in the game yet: the card stays readable, and its icon sits in a dashed ring like an empty slot */
 .skill-card.is-locked {
   cursor: not-allowed;
-  opacity: 0.5;
+  background: var(--plate-deep);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.skill-card.is-locked .skill-card-icon {
+  border: 2px dashed var(--line-3);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.skill-card.is-locked .skill-card-name {
+  color: var(--text-2);
+}
+
+.skill-card.is-locked .skill-card-blurb,
+.skill-card.is-locked .chip {
+  color: var(--text-3);
 }
 
 .skill-card.is-locked .skill-card-badge {
-  background: var(--steel-3);
+  border: 1px solid var(--line-2);
+  background: var(--steel-2);
   color: var(--text-2);
 }
 

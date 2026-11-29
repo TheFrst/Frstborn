@@ -78,20 +78,26 @@ window.SF.PARTS = {
     { id: 'moss_green', slot: 'paint', name: 'Moss Green', hex: '#6aa84f' }
   ],
 
-  // Skills: two slots per robot. Numbers must match arena/engine.js SKILLS. Names are placeholders (Samuel decides).
+  // Skills: two slots per robot. The owner's 8 (2026-11-29), in the owner's order, all open.
+  // Ids, energy and cooldown must match SKILLS in arena/engine.js (the blurbs describe what the engine does).
+  // A skill with locked: true can't be equipped: the garage and the arena both refuse it.
   skills: [
-    { id: 'overdrive', name: 'Overdrive', icon: 'sk-overdrive', energy: 20, cooldown_s: 14, locked: false,
-      blurb: 'Motors run hot for 4 s: faster punches and footwork.', chip: 'Speed up' },
-    { id: 'charge_rush', name: 'Charge Rush', icon: 'sk-rocket', energy: 25, cooldown_s: 12, locked: false,
-      blurb: 'Dash in and land a heavy straight if it reaches.', chip: 'Scales with Power' },
-    { id: 'emp_shock', name: 'EMP Shock', icon: 'sk-shock', energy: 30, cooldown_s: 18, locked: false,
-      blurb: 'A short-range pulse locks the other robot for a moment. No damage.', chip: 'Stun' },
-    { id: 'counter_parry', name: 'Counter-Parry', icon: 'sk-guard', energy: 15, cooldown_s: 10, locked: false,
-      blurb: 'A short parry: the next punch does nothing and staggers the attacker.', chip: 'Counter' },
-    { id: 'ground_pound', name: 'Ground Pound', icon: 'sk-stomp', energy: 30, cooldown_s: 16, locked: true,
-      blurb: 'A stomp that shoves a close opponent back. Coming later.', chip: 'Knockback' },
-    { id: 'field_repair', name: 'Field Repair', icon: 'sk-repair', energy: 35, cooldown_s: 30, locked: true,
-      blurb: 'Restores a little Integrity over 3 s. Coming later.', chip: 'Repair' }
+    { id: 'rocket_fist', name: 'Rocket Fist', icon: 'sk-rocket-fist', energy: 30, cooldown_s: 16, locked: false,
+      blurb: 'A slow wind-up, then a long-reach straight that hits hardest of all.', chip: 'Long reach' },
+    { id: 'charge_rush', name: 'Charge Rush', icon: 'sk-charge-rush', energy: 25, cooldown_s: 12, locked: false,
+      blurb: 'Dash in and ram the other robot back. It lands if it reaches.', chip: 'Big shove' },
+    { id: 'spinning_backfist', name: 'Spinning Backfist', icon: 'sk-spinning-backfist', energy: 22, cooldown_s: 11, locked: false,
+      blurb: 'A full spin into a heavy backhand. It hits all round and cannot be dodged.', chip: 'No dodge' },
+    { id: 'ground_pound', name: 'Ground Pound', icon: 'sk-ground-pound', energy: 30, cooldown_s: 16, locked: false,
+      blurb: 'A stomp that shoves close robots back, even through a block.', chip: 'Breaks guard' },
+    { id: 'emp_shock', name: 'EMP Stun', icon: 'sk-emp-stun', energy: 25, cooldown_s: 14, locked: false,
+      blurb: 'A short-range pulse locks the other robot for 1 s. No damage.', chip: 'Stun' },
+    { id: 'counter_parry', name: 'Counter Parry', icon: 'sk-counter-parry', energy: 15, cooldown_s: 12, locked: false,
+      blurb: 'Catch the next punch: it does nothing, and your hit back does double.', chip: 'Counter' },
+    { id: 'overdrive', name: 'Overdrive', icon: 'sk-overdrive', energy: 20, cooldown_s: 16, locked: false,
+      blurb: 'Motors run hot for 5 s: faster, stronger punches, but hits hurt you more.', chip: 'Speed and power' },
+    { id: 'field_repair', name: 'Pit Stop', icon: 'sk-pit-stop', energy: 35, cooldown_s: 30, locked: false,
+      blurb: 'Stand still for 1.5 s to restore some Integrity. A hit stops it.', chip: 'Repair' }
   ],
 
   // trim colour (accent panels and edges in the 3D kit)
