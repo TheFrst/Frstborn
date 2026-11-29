@@ -831,6 +831,7 @@ function throwPiece(node, name, dirX, dirZ, power) {
   });
   burst(piece.position.clone(), dirX >= 0 ? 1 : -1, false, true);
   puff(piece.position, 1.4, true);
+  if (arena.sound) arena.sound.play('clatter');
 }
 
 const qTmp = new THREE.Quaternion();

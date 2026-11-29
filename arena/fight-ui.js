@@ -40,16 +40,43 @@
   const sound = (function () {
     let enabled = false;
     let ctx = null;
+    let bus = null;
     let noiseBuffer = null;
+    let shaper = null;
+    // Recorded sound files can drop in later (self-hosted in assets/sfx/, same names). Until a name is listed
+    // here, the sound is made in code.
+    const SAMPLE_FILES = {};
+    const samples = {};
 
     function context() {
       if (!ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         ctx = new AC();
+        // one master bus: a compressor keeps big hits punchy without clipping
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -16;
+        comp.knee.value = 12;
+        comp.ratio.value = 5;
+        comp.attack.value = 0.002;
+        comp.release.value = 0.18;
+        bus = ctx.createGain();
+        bus.gain.value = 0.9;
+        bus.connect(comp);
+        comp.connect(ctx.destination);
+        loadSamples();
       }
       if (ctx.state === 'suspended') ctx.resume();
       return ctx;
+    }
+
+    function loadSamples() {
+      Object.keys(SAMPLE_FILES).forEach(function (name) {
+        fetch(SAMPLE_FILES[name]).then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+          .then(function (buf) { return buf ? ctx.decodeAudioData(buf) : null; })
+          .then(function (b) { if (b) samples[name] = b; })
+          .catch(function () { /* the made-in-code sound stays */ });
+      });
     }
 
     function noiseData(c) {
@@ -61,46 +88,124 @@
       return noiseBuffer;
     }
 
-    function envelope(c, vol, attack, dur) {
+    function drive(c) {
+      if (!shaper) {
+        shaper = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) {
+          const x = i / 512 - 1;
+          shaper[i] = Math.tanh(x * 3.5);
+        }
+      }
+      const w = c.createWaveShaper();
+      w.curve = shaper;
+      return w;
+    }
+
+    function env(c, vol, at, attack, dur) {
       const g = c.createGain();
-      const t = c.currentTime;
+      const t = c.currentTime + (at || 0);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol, t + attack);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      g.connect(c.destination);
+      g.connect(bus);
       return g;
     }
 
-    function tone(c, from, to, dur, type, vol) {
-      const t = c.currentTime;
+    function tone(c, from, to, dur, type, vol, at) {
+      const t = c.currentTime + (at || 0);
       const osc = c.createOscillator();
       osc.type = type;
       osc.frequency.setValueAtTime(from, t);
       if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, t + dur);
-      osc.connect(envelope(c, vol, 0.01, dur));
+      osc.connect(env(c, vol, at, 0.004, dur));
       osc.start(t);
       osc.stop(t + dur + 0.05);
     }
 
-    function noise(c, dur, freq, vol, attack) {
-      const t = c.currentTime;
+    function noise(c, dur, freq, vol, attack, at, type, q, dist) {
+      const t = c.currentTime + (at || 0);
       const src = c.createBufferSource();
       src.buffer = noiseData(c);
-      const filter = c.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = freq;
-      src.connect(filter);
-      filter.connect(envelope(c, vol, attack || 0.01, dur));
-      src.start(t);
+      src.playbackRate.value = 0.8 + Math.random() * 0.4;
+      const f = c.createBiquadFilter();
+      f.type = type || 'bandpass';
+      f.frequency.value = freq;
+      f.Q.value = q || 0.9;
+      src.connect(f);
+      let out = f;
+      if (dist) { const d = drive(c); f.connect(d); out = d; }
+      out.connect(env(c, vol, at, attack || 0.003, dur));
+      src.start(t, Math.random() * 0.5);
       src.stop(t + dur + 0.05);
     }
 
+    // a struck steel plate: inharmonic partials, each fading at its own speed
+    function metal(c, base, dur, vol, at) {
+      [[1, 1], [2.76, 0.6], [5.4, 0.35], [8.93, 0.2], [13.3, 0.1]].forEach(function (p, k) {
+        tone(c, base * p[0] * (1 + (Math.random() - 0.5) * 0.02), base * p[0] * 0.985, dur / (1 + k * 0.5), 'sine', vol * p[1], at);
+      });
+    }
+
+    function sub(c, from, to, dur, vol, at) { tone(c, from, to, dur, 'sine', vol, at); }
+
     const SOUNDS = {
-      bell: function (c) { tone(c, 880, 880, 1.3, 'sine', 0.22); tone(c, 1318, 1318, 0.9, 'sine', 0.1); },
-      thud: function (c) { tone(c, 150, 48, 0.2, 'sine', 0.55); noise(c, 0.08, 900, 0.25); },
-      block: function (c) { tone(c, 640, 380, 0.12, 'square', 0.06); noise(c, 0.06, 3200, 0.12); },
-      whoosh: function (c) { noise(c, 0.16, 1500, 0.07, 0.04); },
-      crowd: function (c) { noise(c, 1.6, 650, 0.16, 0.45); noise(c, 1.4, 1300, 0.08, 0.4); }
+      bell: function (c) { metal(c, 620, 2.2, 0.16); metal(c, 620, 1.6, 0.1, 0.45); },
+      bell3: function (c) { [0, 0.32, 0.64].forEach(function (a) { metal(c, 620, 1.4, 0.14, a); }); },
+      // impacts: jab = light clang, hook = heavier crunch, uppercut = big boom + ring
+      jab: function (c) {
+        metal(c, 980 + Math.random() * 120, 0.22, 0.12);
+        noise(c, 0.06, 2400, 0.3, 0.002, 0, 'bandpass', 1.2, true);
+        sub(c, 160, 70, 0.12, 0.35);
+      },
+      hook: function (c) {
+        metal(c, 520 + Math.random() * 80, 0.42, 0.14);
+        noise(c, 0.14, 900, 0.45, 0.002, 0, 'bandpass', 0.8, true);
+        noise(c, 0.08, 3800, 0.18, 0.002, 0.01, 'highpass', 0.7);
+        sub(c, 130, 45, 0.22, 0.55);
+      },
+      uppercut: function (c) {
+        metal(c, 330 + Math.random() * 50, 0.8, 0.16);
+        noise(c, 0.22, 600, 0.6, 0.002, 0, 'lowpass', 0.7, true);
+        noise(c, 0.12, 4200, 0.2, 0.002, 0.015, 'highpass', 0.7);
+        sub(c, 110, 32, 0.4, 0.8);
+      },
+      block: function (c) {
+        metal(c, 1500 + Math.random() * 200, 0.16, 0.1);
+        noise(c, 0.05, 3200, 0.22, 0.002, 0, 'bandpass', 2);
+        sub(c, 220, 120, 0.08, 0.2);
+      },
+      whoosh: function (c) { noise(c, 0.2, 1200, 0.1, 0.06, 0, 'bandpass', 0.6); },
+      // a hydraulic servo winding up the punch
+      servo: function (c) {
+        tone(c, 180 + Math.random() * 40, 420, 0.16, 'sawtooth', 0.025);
+        noise(c, 0.12, 5200, 0.05, 0.02, 0, 'highpass', 0.6);
+      },
+      step: function (c) { sub(c, 90, 55, 0.08, 0.12); noise(c, 0.04, 400, 0.05, 0.002, 0, 'lowpass', 0.7); },
+      clatter: function (c) {
+        [0, 0.09, 0.17, 0.3].forEach(function (a, k) { metal(c, 700 + Math.random() * 900, 0.18, 0.06 / (k + 1), a); });
+      },
+      crowd: function (c) { noise(c, 1.6, 650, 0.16, 0.45); noise(c, 1.4, 1300, 0.08, 0.4); },
+      roar: function (c) {
+        noise(c, 2.4, 520, 0.26, 0.25, 0, 'bandpass', 0.5);
+        noise(c, 2.0, 1100, 0.14, 0.3, 0.05, 'bandpass', 0.6);
+        noise(c, 1.6, 2600, 0.05, 0.35, 0.1, 'bandpass', 0.8);
+      },
+      knockdown: function (c) {
+        sub(c, 90, 28, 0.7, 0.9);
+        noise(c, 0.45, 500, 0.6, 0.003, 0, 'lowpass', 0.6, true);
+        SOUNDS.clatter(c);
+      },
+      ko: function (c) {
+        sub(c, 80, 22, 1.2, 1);
+        noise(c, 0.8, 380, 0.7, 0.003, 0, 'lowpass', 0.5, true);
+        [0.12, 0.26, 0.45, 0.7].forEach(function (a) { metal(c, 400 + Math.random() * 1200, 0.3, 0.07, a); });
+      },
+      superReady: function (c) { [0, 0.08, 0.16].forEach(function (a, k) { tone(c, 660 * (1 + k * 0.25), 660 * (1 + k * 0.25), 0.35, 'triangle', 0.06, a); }); },
+      finisher: function (c) {
+        SOUNDS.uppercut(c);
+        sub(c, 60, 20, 1.4, 0.9, 0.02);
+        noise(c, 1.2, 300, 0.4, 0.01, 0.05, 'lowpass', 0.5, true);
+      }
     };
 
     return {
@@ -113,7 +218,16 @@
         if (!enabled || !SOUNDS[name]) return;
         try {
           const c = context();
-          if (c) SOUNDS[name](c);
+          if (!c) return;
+          if (samples[name]) {
+            const src = c.createBufferSource();
+            src.buffer = samples[name];
+            src.playbackRate.value = 0.94 + Math.random() * 0.12;
+            src.connect(bus);
+            src.start();
+          } else {
+            SOUNDS[name](c);
+          }
         } catch (e) {
           // sound is a bonus; never let it stop the fight
         }
@@ -835,7 +949,8 @@
     if (!run.s3) popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
     node.recoil = e.blocked ? 0.35 : 1;
     if (node.bag) node.swingV += dir * (e.move === 'uppercut' ? 0.026 : e.move === 'hook' ? 0.02 : 0.014);
-    sound.play(e.blocked ? 'block' : 'thud');
+    sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : e.move));
+    if (!e.blocked && (e.finisher || (e.move === 'uppercut' && e.damage >= 11))) sound.play('roar');
     if (e.combo >= 1) {
       const combo = ui.side[e.side].combo;
       combo.textContent = 'Combo ×' + (e.combo + 1);
@@ -871,12 +986,14 @@
           break;
         case 'chain':
           announce(e.name + '!', 'combo', 1000);
+          sound.play('crowd');
           break;
         case 'superReady':
-          if (e.side === run.playerSide) announce('SUPER READY: UPPERCUT!', 'super', 1400);
+          if (e.side === run.playerSide) { announce('SUPER READY: UPPERCUT!', 'super', 1400); sound.play('superReady'); }
           break;
         case 'windup':
           if (e.finisher) announce('FINISHER!', 'super', 900);
+          sound.play('servo');
           break;
         case 'miss':
           if (!run.s3) popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
@@ -885,7 +1002,8 @@
         case 'knockdown':
           banner('Knockdown!', 1400, 'hot');
           announce('KNOCKDOWN!', 'hot', 1400);
-          sound.play('crowd');
+          sound.play('knockdown');
+          sound.play('roar');
           break;
         case 'count':
           showCount(e.count);
@@ -898,7 +1016,9 @@
           showCount(0);
           banner('KO!', END_DELAY_MS, 'hot');
           announce('K.O.!', 'hot', END_DELAY_MS);
-          sound.play('crowd');
+          sound.play('ko');
+          sound.play('roar');
+          setTimeout(function () { sound.play('bell3'); }, 700);
           break;
         case 'roundEnd':
           sound.play('bell');
