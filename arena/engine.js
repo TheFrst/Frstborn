@@ -8,7 +8,12 @@
  * returns { step(inputs), state(), result() }
  *   step(inputs) moves the fight exactly 1/60 s and returns the events of that step.
  *   inputs = { red: input, blue: input } for 'player' robots, where
- *   input  = { left: bool, right: bool, block: bool, press: 'jab' | 'hook' | 'uppercut' | 'dodge' | null }
+ *   input  = { move: { x, z } (world direction, length <= 1), block: bool, press: 'jab' | 'hook' | 'uppercut' | 'dodge' | null }
+ *            (the old { left, right } still works: it moves along the world x axis)
+ *
+ * The ring is a real floor (owner, 2026-11-29: "free movement around the whole ring"): each robot has x and z
+ * (px, 0..1000), turns toward the other at a rate set by its Speed, and a punch lands only when the target is in
+ * reach AND in front of it (within ARC degrees). Ropes on all four sides stop robots, so they can be pinned.
  */
 (function () {
   'use strict';
@@ -20,6 +25,9 @@
   const TICKS_PER_S = 60;
   const RING = { left: 40, right: 960, bodyHalf: 70 };      // ropes at 40 and 960 in a 1000 px ring
   const START_X = { red: 330, blue: 670 };
+  const START_Z = 500;
+  const ARC_COS = Math.cos(40 * Math.PI / 180);           // a punch must be aimed within 40 degrees of the target
+  const ROPE_PIN = 24;                                      // px from the ropes counts as "on the ropes"
   const NEUTRAL_GAP = 160;                                  // space made after a knockdown count
 
   const ROUNDS = 3;
@@ -77,7 +85,7 @@
 
   function cleanControl(control) {
     if (control === 'player' || control === 'dummy') return control;
-    if (typeof control === 'string' && /^ai:[1-5]$/.test(control)) return control;
+    if (typeof control === 'string' && /^ai:[1-5](:(brawler|counter))?$/.test(control)) return control;
     return 'ai:1';
   }
 
@@ -88,12 +96,16 @@
     const max10 = (100 + 15 * stats.armour) * 10;           // integrity is kept in tenths
     const f = {
       side: side, facing: side === 'red' ? 1 : -1, control: control, stats: stats,
-      max10: max10, hp10: max10, energy: MAX_ENERGY, x: START_X[side],
+      max10: max10, hp10: max10, energy: MAX_ENERGY, x: START_X[side], z: START_Z, yaw: side === 'red' ? 0 : Math.PI,
+      mx: 0, mz: 0, onRopes: false,
       action: 'idle', move: null, timer: 0, duration: 0, blocking: false, dir: 0,
       buffer: null, bufferLeft: 0, combo: 0, lastHitTick: -1e9,
       knockdowns: 0, kdCaused: 0, damage10: 0, thrown: 0, landed: 0, punchId: 0, brain: null
     };
-    if (control.indexOf('ai:') === 0 && arena.ai) f.brain = arena.ai.create(Number(control.slice(3)), rng);
+    if (control.indexOf('ai:') === 0 && arena.ai) {
+      const bits = control.split(':');
+      f.brain = arena.ai.create(Number(bits[1]), rng, bits[2] || null);
+    }
     return f;
   }
 
@@ -121,7 +133,14 @@
     let events = [];
 
     function other(f) { return f === red ? blue : red; }
-    function gap() { return blue.x - red.x - 2 * RING.bodyHalf; }
+    function dist() { return Math.hypot(blue.x - red.x, blue.z - red.z); }
+    function gap() { return dist() - 2 * RING.bodyHalf; }
+    // how squarely f faces its opponent: 1 = straight at it
+    function aim(f) {
+      const o = other(f);
+      const d = Math.hypot(o.x - f.x, o.z - f.z) || 1;
+      return (Math.cos(f.yaw) * (o.x - f.x) + Math.sin(f.yaw) * (o.z - f.z)) / d;
+    }
     function emit(e) { events.push(e); }
     function points10(f) { return f.damage10 + f.kdCaused * 100; }
 
@@ -137,6 +156,8 @@
       setAction(f, 'idle');
       f.blocking = false;
       f.dir = 0;
+      f.mx = 0;
+      f.mz = 0;
       f.buffer = null;
       f.bufferLeft = 0;
       f.combo = 0;
@@ -150,6 +171,9 @@
       phaseLeft = INTRO_TICKS;
       red.x = START_X.red;
       blue.x = START_X.blue;
+      red.z = blue.z = START_Z;
+      red.yaw = 0;
+      blue.yaw = Math.PI;
       both.forEach(resetForPlay);
       emit({ type: 'roundStart', round: n });
     }
@@ -169,15 +193,38 @@
 
     /* ---------- inputs ---------- */
 
+    function num(v) { return Number.isFinite(v) ? v : 0; }
+
+    // A player's input: a world move vector (or the old left/right on the x axis).
     function readInput(input) {
       const i = input || {};
       const press = PRESSES.indexOf(i.press) !== -1 ? i.press : null;
-      return { dir: (i.right ? 1 : 0) - (i.left ? 1 : 0), block: !!i.block, press: press };
+      let mx = 0;
+      let mz = 0;
+      if (i.move && typeof i.move === 'object') { mx = num(i.move.x); mz = num(i.move.z); }
+      else mx = (i.right ? 1 : 0) - (i.left ? 1 : 0);
+      const len = Math.hypot(mx, mz);
+      if (len > 1) { mx /= len; mz /= len; }
+      return { mx: mx, mz: mz, block: !!i.block, press: press };
+    }
+
+    // A computer robot thinks in its own frame: forward = toward the opponent (right/left keep working as
+    // forward/back), side = circle to its own right (+) or left (-).
+    function readBrain(f, raw) {
+      const i = raw || {};
+      const fwd = (i.right ? 1 : 0) - (i.left ? 1 : 0);
+      const side = Math.max(-1, Math.min(1, num(i.side)));
+      const o = other(f);
+      const d = Math.hypot(o.x - f.x, o.z - f.z) || 1;
+      const ux = (o.x - f.x) / d;
+      const uz = (o.z - f.z) / d;
+      const out = readInput({ move: { x: ux * fwd - uz * side, z: uz * fwd + ux * side }, block: i.block, press: i.press });
+      return out;
     }
 
     function snapshot(f) {
       return {
-        side: f.side, facing: f.facing, x: f.x, energy: f.energy, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
+        side: f.side, facing: 1, x: f.x, z: f.z, onRopes: f.onRopes, energy: f.energy, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
         action: f.action, move: f.move, timerMs: f.timer * STEP_MS, punchId: f.punchId, blocking: f.blocking,
         stats: { power: f.stats.power, armour: f.stats.armour, speed: f.stats.speed, energy: f.stats.energy }
       };
@@ -187,9 +234,9 @@
     function intentFor(f, input) {
       if (f.control === 'player') return readInput(input);
       if (f.brain) {
-        return readInput(f.brain.decide({ time: tick * STEP_MS, gap: gap(), self: snapshot(f), other: snapshot(other(f)) }));
+        return readBrain(f, f.brain.decide({ time: tick * STEP_MS, gap: gap(), self: snapshot(f), other: snapshot(other(f)) }));
       }
-      return { dir: 0, block: false, press: null };
+      return { mx: 0, mz: 0, block: false, press: null };
     }
 
     /* ---------- actions ---------- */
@@ -235,7 +282,7 @@
       const outcomes = strikes.map(function (att) {
         const def = other(att);
         const move = att.move;
-        if (gap() > MOVES[move].reach) return { att: att, def: def, move: move, hit: false, dodged: false };
+        if (gap() > MOVES[move].reach || aim(att) < ARC_COS) return { att: att, def: def, move: move, hit: false, dodged: false };
         if (def.action === 'dodge') return { att: att, def: def, move: move, hit: false, dodged: true };
         return { att: att, def: def, move: move, hit: true, blocked: def.blocking };
       });
@@ -300,12 +347,36 @@
         }
       }
       f.blocking = intent.block && f.energy > 0;
-      f.dir = f.blocking ? 0 : intent.dir;
+      f.mx = f.blocking ? 0 : intent.mx;
+      f.mz = f.blocking ? 0 : intent.mz;
+      f.dir = f.mx;
+    }
+
+    // Turn toward the opponent (robots always square up), then step. Backing off and side-steps are a bit slower.
+    function turnFighter(f) {
+      if (f.action === 'down') return;
+      const o = other(f);
+      const want = Math.atan2(o.z - f.z, o.x - f.x);
+      let d = want - f.yaw;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      const rate = (f.action === 'windup' ? 2.5 : 5 + 0.8 * f.stats.speed) / TICKS_PER_S;
+      f.yaw += Math.max(-rate, Math.min(rate, d));
     }
 
     function moveFighter(f) {
-      if (f.action === 'idle' && !f.blocking) f.x += f.dir * (120 + 20 * f.stats.speed) / TICKS_PER_S;
-      else if (f.action === 'dodge') f.x -= f.facing * DODGE_SPEED / TICKS_PER_S;
+      const fx = Math.cos(f.yaw);
+      const fz = Math.sin(f.yaw);
+      if (f.action === 'idle' && !f.blocking && (f.mx || f.mz)) {
+        const along = f.mx * fx + f.mz * fz;                // + toward the opponent
+        const k = along < 0 ? 0.8 + 0.2 * (1 + along) : 1;  // straight back is 80% speed
+        const sp = (120 + 20 * f.stats.speed) * k / TICKS_PER_S;
+        f.x += f.mx * sp;
+        f.z += f.mz * sp;
+      } else if (f.action === 'dodge') {
+        f.x -= fx * DODGE_SPEED / TICKS_PER_S;
+        f.z -= fz * DODGE_SPEED / TICKS_PER_S;
+      }
     }
 
     // Ropes stop the robots, and they can't pass through each other (they push equally).
@@ -313,15 +384,26 @@
       const lo = RING.left + RING.bodyHalf;
       const hi = RING.right - RING.bodyHalf;
       const need = 2 * RING.bodyHalf + (minGap || 0);
-      red.x = clamp(red.x, lo, hi);
-      blue.x = clamp(blue.x, lo, hi);
-      const overlap = need - (blue.x - red.x);
-      if (overlap > 0) {
-        red.x -= overlap / 2;
-        blue.x += overlap / 2;
-        if (red.x < lo) { blue.x += lo - red.x; red.x = lo; }
-        if (blue.x > hi) { red.x -= blue.x - hi; blue.x = hi; }
+      for (let pass = 0; pass < 2; pass++) {
+        let dx = blue.x - red.x;
+        let dz = blue.z - red.z;
+        let d = Math.hypot(dx, dz);
+        if (d < 0.001) { dx = 1; dz = 0; d = 1; }
+        const overlap = need - d;
+        if (overlap > 0) {
+          const ux = dx / d;
+          const uz = dz / d;
+          red.x -= ux * overlap / 2; red.z -= uz * overlap / 2;
+          blue.x += ux * overlap / 2; blue.z += uz * overlap / 2;
+        }
+        both.forEach(function (f) {
+          f.x = clamp(f.x, lo, hi);
+          f.z = clamp(f.z, lo, hi);
+        });
       }
+      both.forEach(function (f) {
+        f.onRopes = f.x - lo < ROPE_PIN || hi - f.x < ROPE_PIN || f.z - lo < ROPE_PIN || hi - f.z < ROPE_PIN;
+      });
     }
 
     function energyTick(f) {
@@ -369,6 +451,7 @@
         if (phase !== 'fight') return;
       }
       both.forEach(function (f) { applyIntent(f, intents[f.side]); });
+      both.forEach(turnFighter);
       both.forEach(moveFighter);
       keepApart(0);
       both.forEach(energyTick);
@@ -421,7 +504,7 @@
 
     function view(f) {
       return {
-        side: f.side, control: f.control, x: f.x,
+        side: f.side, control: f.control, x: f.x, z: f.z, yaw: f.yaw, onRopes: f.onRopes, aim: aim(f),
         integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10, energy: f.energy,
         action: f.action, move: f.move,
         progress: f.duration ? 1 - f.timer / f.duration : 0, timerMs: f.timer * STEP_MS,

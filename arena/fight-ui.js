@@ -21,8 +21,16 @@
   const CORNER = { red: '#ff4d4d', blue: '#3d9bff' };
   const COST = { jab: 10, hook: 18, uppercut: 28, dodge: 15 };
   const HIT_HEIGHT = { jab: 225, hook: 235, uppercut: 255 };
-  const HOLDS = ['left', 'right', 'block'];
-  const KEYS = { a: 'left', d: 'right', s: 'block', j: 'jab', k: 'hook', l: 'uppercut', ' ': 'dodge' };
+  const HOLDS = ['left', 'right', 'up', 'down', 'block'];
+  // Keyboard: WASD or arrows move (relative to the screen), J/K/L punch, Shift (or I) blocks, Space dodges.
+  const KEYS = {
+    a: 'left', d: 'right', w: 'up', s: 'down',
+    ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+    Shift: 'block', i: 'block', j: 'jab', k: 'hook', l: 'uppercut', ' ': 'dodge'
+  };
+  // Gamepad (standard layout): left stick moves; A jab, X hook, Y uppercut, B dodge, bumpers/triggers block.
+  const PAD_PRESS = { 0: 'jab', 2: 'hook', 3: 'uppercut', 1: 'dodge' };
+  const PAD_BLOCK = [4, 5, 6, 7];
   const END_DELAY_MS = 2600;
   const MAX_PARTICLES = 90;
 
@@ -199,6 +207,91 @@
     });
     window.addEventListener('resize', measure);
     window.addEventListener('blur', releaseAll);
+    buildJoystick();
+  }
+
+  /* ---------- virtual joystick (left thumb, 8-way and analogue) ---------- */
+
+  function buildJoystick() {
+    const pad = ui.controls.querySelector('.pad-move');
+    if (!pad || ui.joy) return;
+    const joy = document.createElement('div');
+    joy.className = 'joy';
+    joy.setAttribute('role', 'application');
+    joy.setAttribute('aria-label', 'Move: drag the stick, or use W A S D');
+    joy.hidden = true;
+    const knob = document.createElement('div');
+    knob.className = 'joy-knob';
+    joy.appendChild(knob);
+    // minimum sizing so it works before the Designer's styles land
+    joy.style.cssText = 'position:relative;width:132px;height:132px;border-radius:50%;touch-action:none;' +
+      'background:rgba(255,255,255,0.06);border:2px solid rgba(255,255,255,0.18);flex:none;';
+    knob.style.cssText = 'position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;' +
+      'border-radius:50%;background:rgba(255,255,255,0.22);border:2px solid rgba(255,255,255,0.4);pointer-events:none;';
+    pad.appendChild(joy);
+    ui.joy = joy;
+    ui.joyKnob = knob;
+    let id = null;
+    function setFrom(e) {
+      const r = joy.getBoundingClientRect();
+      const R = r.width / 2;
+      let dx = (e.clientX - (r.left + R)) / R;
+      let dy = (e.clientY - (r.top + R)) / R;
+      const len = Math.hypot(dx, dy) || 0.0001;
+      if (len > 1) { dx /= len; dy /= len; }
+      const dead = 0.18;
+      const mag = Math.max(0, (Math.min(1, len) - dead) / (1 - dead));
+      const ux = dx / Math.min(1, len);
+      const uy = dy / Math.min(1, len);
+      if (run) run.joy = { x: ux * mag, y: -uy * mag };
+      knob.style.transform = 'translate(' + (dx * R * 0.6).toFixed(1) + 'px,' + (dy * R * 0.6).toFixed(1) + 'px)';
+    }
+    function end() {
+      id = null;
+      if (run) run.joy = { x: 0, y: 0 };
+      knob.style.transform = '';
+    }
+    joy.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (!run || run.paused || !run.playerSide) return;
+      id = e.pointerId;
+      try { joy.setPointerCapture(id); } catch (err) { /* not supported */ }
+      setFrom(e);
+    });
+    joy.addEventListener('pointermove', function (e) { if (e.pointerId === id) setFrom(e); });
+    joy.addEventListener('pointerup', end);
+    joy.addEventListener('pointercancel', end);
+    joy.addEventListener('lostpointercapture', end);
+  }
+
+  function showJoystick(on) {
+    if (!ui.joy) return;
+    ui.joy.hidden = !on;
+    ['left', 'right'].forEach(function (ctl) {
+      const b = ui.buttons[ctl];
+      if (b) b.hidden = on;
+    });
+  }
+
+  function readGamepad() {
+    const out = { x: 0, y: 0, block: false, press: null };
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    const gp = pads && Array.prototype.find.call(pads, function (g) { return g && g.connected; });
+    if (!gp) return out;
+    const ax = gp.axes[0] || 0;
+    const ay = gp.axes[1] || 0;
+    if (Math.hypot(ax, ay) > 0.2) { out.x = ax; out.y = -ay; }
+    out.block = PAD_BLOCK.some(function (i) { return gp.buttons[i] && gp.buttons[i].pressed; });
+    const prev = run.padPrev || {};
+    Object.keys(PAD_PRESS).forEach(function (i) {
+      const down = !!(gp.buttons[i] && gp.buttons[i].pressed);
+      if (down && !prev[i] && !out.press) out.press = PAD_PRESS[i];
+      prev[i] = down;
+    });
+    run.padPrev = prev;
+    return out;
   }
 
   /* ---------- controls: touch, mouse and keyboard ---------- */
@@ -275,9 +368,22 @@
 
   function held(ctl) { return Object.keys(run.holds[ctl]).length > 0; }
 
+  // Screen-relative movement: up on the stick / W = away from the camera, right = screen right. The 3D stage
+  // gives the camera's floor directions; without 3D, right = +x (the drawn ring) and up = +z.
   function playerInputs() {
     if (!run.playerSide) return {};
-    const input = { left: held('left'), right: held('right'), block: held('block'), press: run.queue.shift() || null };
+    const pad = readGamepad();
+    let sx = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + (run.joy ? run.joy.x : 0) + pad.x;
+    let sy = (held('up') ? 1 : 0) - (held('down') ? 1 : 0) + (run.joy ? run.joy.y : 0) + pad.y;
+    const len = Math.hypot(sx, sy);
+    if (len > 1) { sx /= len; sy /= len; }
+    let basis = null;
+    if (run.s3 && arena.stage3d.floorBasis) basis = arena.stage3d.floorBasis();
+    const move = basis
+      ? { x: basis.rx * sx + basis.fx * sy, z: basis.rz * sx + basis.fz * sy }
+      : { x: sx, z: sy };
+    const press = run.queue.shift() || pad.press || null;
+    const input = { move: move, block: held('block') || pad.block, press: press };
     const out = {};
     out[run.playerSide] = input;
     return out;
@@ -1024,7 +1130,7 @@
     run = {
       opts: opts, engine: engine, playerSide: playerSide,
       paused: false, endAt: 0, acc: 0, last: performance.now(), raf: 0,
-      holds: { left: {}, right: {}, block: {} }, queue: [], particles: [], popups: [],
+      holds: { left: {}, right: {}, up: {}, down: {}, block: {} }, queue: [], particles: [], popups: [], joy: { x: 0, y: 0 },
       cam: null, cache: {}, size: { w: 1, h: 1 }, bannerUntil: 0, comboUntil: {},
       names: { red: opts.red.name, blue: opts.blue.name },
       practice: { total: 0, best: 0 }, leaveArmed: false
@@ -1059,7 +1165,8 @@
     measure();
     // 3D ring when it's ready (three.js + the robot model); otherwise the drawn SVG ring.
     run.s3 = false;
-    try { run.s3 = !!(arena.stage3d && arena.stage3d.start(ui.ringWrap, opts)); } catch (err) { run.s3 = false; }
+    try { run.s3 = !!(arena.stage3d && arena.stage3d.start(ui.ringWrap, Object.assign({ playerSide: playerSide }, opts))); } catch (err) { run.s3 = false; }
+    showJoystick(run.s3 && !!playerSide);
     handleEvents(engine.step({}), engine.state());
     run.raf = requestAnimationFrame(frame);
   }

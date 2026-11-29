@@ -1,8 +1,9 @@
 /*
  * FightTgthr arena: how computer robots decide what to do.
- * SF.arena.ai.create(level, rng) -> { level, decide(view) }
- * decide() gets what the robot can see and returns the same input a player would send:
- *   { left, right, block, press }
+ * SF.arena.ai.create(level, rng, style) -> { level, style, decide(view) }
+ * decide() gets what the robot can see and returns its input in its own frame:
+ *   { left, right, side, block, press }   right = step in, left = step back, side = circle (+1 its right, -1 left)
+ * Styles (personality): 'brawler' walks you down and throws more; 'counter' circles, waits, and punishes misses.
  * It only uses the fight's own seeded random numbers, so fights stay repeatable.
  */
 (function () {
@@ -26,6 +27,10 @@
   const COMBO = ['jab', 'hook', 'uppercut'];
   const COMBO_ENERGY = 56;
   const LOW_ENERGY = 30;
+  const STYLES = {
+    brawler: { circle: 0.15, idleK: 0.6, comboK: 1.3, counter: 0.15, keepOut: 0, rushK: 1 },
+    counter: { circle: 0.65, idleK: 1.4, comboK: 0.7, counter: 0.7, keepOut: 50, rushK: 0.6 }
+  };
 
   function pickWeighted(options, rng) {
     let total = 0;
@@ -38,34 +43,38 @@
     return options[options.length - 1];
   }
 
-  function create(level, rng) {
+  function create(level, rng, style) {
     const L = Math.min(5, Math.max(1, Math.round(Number(level)) || 1));
     const p = LEVELS[L];
+    const styleName = STYLES[style] ? style : (rng() < 0.5 ? 'brawler' : 'counter');
+    const S = STYLES[styleName];
     const mem = {
-      nextThink: 0, dir: 0, pending: null, plan: [],
+      nextThink: 0, dir: 0, side: 0, pending: null, plan: [], countered: 0,
       seen: 0, guardFor: 0, guardUntil: -1, dodgeFor: 0, dodgeAt: -1, retreatUntil: -1
     };
 
     function input(dir, block, press) {
-      return { left: dir < 0, right: dir > 0, block: !!block, press: press || null };
+      return { left: dir < 0, right: dir > 0, side: block || press ? 0 : mem.side, block: !!block, press: press || null };
     }
 
     function think(v, fwd) {
       const me = v.self;
       mem.nextThink = v.time + p.reaction * (0.75 + 0.5 * rng());
       mem.pending = null;
+      // circle the opponent now and then (always try to slide off the ropes)
+      mem.side = me.onRopes ? (rng() < 0.5 ? -1 : 1) : (rng() < S.circle ? (rng() < 0.5 ? -1 : 1) * (0.6 + 0.4 * rng()) : 0);
       if (p.backOff && me.energy < LOW_ENERGY) {
         mem.plan = [];
         mem.retreatUntil = v.time + 500 + 400 * rng();
         mem.dir = -fwd;
         return;
       }
-      if (rng() < p.idle) {
+      if (rng() < p.idle * S.idleK) {
         const r = rng();
         mem.dir = r < 0.5 ? 0 : (r < 0.8 ? fwd : -fwd);
         return;
       }
-      if (p.combo && me.energy >= COMBO_ENERGY && rng() < 0.45) {
+      if (p.combo && me.energy >= COMBO_ENERGY && rng() < 0.45 * S.comboK) {
         mem.plan = COMBO.slice();
         mem.dir = fwd;
         return;
@@ -105,6 +114,13 @@
       }
       if (mem.guardFor === op.punchId && t <= mem.guardUntil) return input(0, true, null);
 
+      // Counter-punch: the opponent just threw and missed or is recovering, and is in reach.
+      if (op.action === 'recover' && mem.countered !== op.punchId && (me.action === 'idle') && rng() < S.counter * (0.5 + L * 0.1)) {
+        mem.countered = op.punchId;
+        const pick = v.gap <= REACH.uppercut ? 'uppercut' : v.gap <= REACH.hook ? 'hook' : v.gap <= REACH.jab ? 'jab' : null;
+        if (pick && me.energy >= COST[pick]) return input(0, false, pick);
+      }
+
       // A planned combo (level 4+): throw the next punch as soon as the last one is done.
       if (mem.plan.length) {
         const next = mem.plan[0];
@@ -133,13 +149,13 @@
         }
         return input(fwd, false, null);
       }
-      // Don't lean on the opponent: stop walking in once close.
-      if (mem.dir === fwd && v.gap <= 40) mem.dir = 0;
+      // Don't lean on the opponent: stop walking in once close (a counter-puncher stays a step further out).
+      if (mem.dir === fwd && v.gap <= 40 + S.keepOut) mem.dir = 0;
       return input(mem.dir, false, null);
     }
 
-    return { level: L, decide: decide };
+    return { level: L, style: styleName, decide: decide };
   }
 
-  arena.ai = { LEVELS: LEVELS, create: create };
+  arena.ai = { LEVELS: LEVELS, STYLES: Object.keys(STYLES), create: create };
 })();

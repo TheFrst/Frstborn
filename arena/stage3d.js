@@ -30,6 +30,9 @@ const MAX_SPARKS = 180;
 const BRAND_VIOLET = '#7c4dff';
 
 function wx(px) { return (px - 500) * PX; }
+function wz(px) { return (px - 500) * PX; }
+// engine yaw (0 = +x, turning toward +z) -> three.js rotation.y for a model that faces +Z
+function rotY(yaw) { return Math.PI / 2 - yaw; }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
 function readPref(key, fallback) {
@@ -115,7 +118,7 @@ function matTextures() {
   const R = rand(11);
   const color = canvasTex(2048, 2048, function (g, w) {
     // canvas mat: dark slate cloth with a woven grain, stitched border, logo, scuffs and boot marks
-    g.fillStyle = '#20242f';
+    g.fillStyle = '#15171d';
     g.fillRect(0, 0, w, w);
     const img = g.getImageData(0, 0, w, w);
     const d = img.data;
@@ -129,8 +132,8 @@ function matTextures() {
     }
     g.putImageData(img, 0, 0);
     const vg = g.createRadialGradient(w / 2, w / 2, w * 0.1, w / 2, w / 2, w * 0.75);
-    vg.addColorStop(0, 'rgba(255,255,255,0.06)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.35)');
+    vg.addColorStop(0, 'rgba(255,255,255,0.03)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.55)');
     g.fillStyle = vg;
     g.fillRect(0, 0, w, w);
     // border band and stitching
@@ -143,7 +146,22 @@ function matTextures() {
     g.strokeRect(46, 46, w - 92, w - 92);
     g.strokeRect(94, 94, w - 188, w - 188);
     g.setLineDash([]);
-    drawLogo(g, w / 2, w / 2, 520, 0.34);
+    drawLogo(g, w / 2, w / 2, 520, 0.22);
+    // old stains: oil, rust water, dried grime
+    const stains = ['rgba(40,26,12,', 'rgba(70,38,18,', 'rgba(8,8,10,'];
+    for (let i = 0; i < 70; i++) {
+      const x = 180 + R() * (w - 360);
+      const y = 180 + R() * (w - 360);
+      const rr = 20 + R() * 110;
+      const sg = g.createRadialGradient(x, y, 0, x, y, rr);
+      const c = stains[i % stains.length];
+      sg.addColorStop(0, c + (0.12 + R() * 0.18).toFixed(3) + ')');
+      sg.addColorStop(1, c + '0)');
+      g.fillStyle = sg;
+      g.beginPath();
+      g.ellipse(x, y, rr, rr * (0.4 + R() * 0.6), R() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
     // scuffs: soft dark smears, rubber marks, a few resin dust patches
     for (let i = 0; i < 140; i++) {
       const x = 260 + R() * (w - 520);
@@ -164,7 +182,7 @@ function matTextures() {
       g.stroke();
     }
     for (let i = 0; i < 24; i++) {
-      g.fillStyle = 'rgba(255,255,255,' + (0.02 + R() * 0.04).toFixed(3) + ')';
+      g.fillStyle = 'rgba(255,255,255,' + (0.006 + R() * 0.014).toFixed(3) + ')';
       g.beginPath();
       g.ellipse(300 + R() * (w - 600), 300 + R() * (w - 600), 30 + R() * 90, 20 + R() * 50, R() * 3, 0, Math.PI * 2);
       g.fill();
@@ -341,8 +359,8 @@ function buildStage() {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
   /* lights: one strong top spot, a cool rim from behind, faint corner colours, almost no fill */
-  scene.add(new THREE.HemisphereLight('#4a5672', '#0d0b0a', 0.22));
-  const key = new THREE.SpotLight('#fff1dc', 560, 16, 0.5, 0.28, 1.4);
+  scene.add(new THREE.HemisphereLight('#4a5672', '#0d0b0a', 0.12));
+  const key = new THREE.SpotLight('#fff1dc', 700, 16, 0.44, 0.5, 1.4);
   key.position.set(0.3, 8.2, 0.6);
   key.target.position.set(0, 0, 0);
   key.castShadow = true;
@@ -358,7 +376,7 @@ function buildStage() {
   rimRed.position.set(-3.1, 2.2, -2.9);
   const rimBlue = new THREE.PointLight('#3d9bff', 10, 7, 1.8);
   rimBlue.position.set(3.1, 2.2, -2.9);
-  const front = new THREE.DirectionalLight('#c9d6ff', 0.35);
+  const front = new THREE.DirectionalLight('#c9d6ff', 0.12);
   front.position.set(0, 2, 8);
   scene.add(rim, rimRed, rimBlue, front);
   const flash = new THREE.PointLight('#ffd27a', 0, 3.5, 2);
@@ -371,7 +389,7 @@ function buildStage() {
   /* the ring */
   const ring = new THREE.Group();
   const mat = matTextures();
-  const top = new THREE.MeshStandardMaterial({ map: mat.color, roughnessMap: mat.rough, roughness: 0.92, metalness: 0 });
+  const top = new THREE.MeshStandardMaterial({ map: mat.color, roughnessMap: mat.rough, roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
   const apronMat = new THREE.MeshStandardMaterial({ map: apronTexture(), roughness: 0.7, metalness: 0.1 });
   const side = new THREE.MeshStandardMaterial({ color: '#101218', roughness: 0.8 });
   const platform = new THREE.Mesh(new THREE.BoxGeometry(RING_HALF * 2 + 0.6, 0.75, RING_HALF * 2 + 0.6),
@@ -664,8 +682,29 @@ function measure() {
   const bs = QUALITY[stage.quality].bloomScale || 0.5;
   stage.bloom.setSize(Math.max(64, Math.round(w * ratio * bs)), Math.max(64, Math.round(h * ratio * bs)));
   stage.camera.aspect = w / h;
-  stage.camera.fov = w / h < 1 ? 50 : 38;   // a wider lens on a tall phone screen
   stage.camera.updateProjectionMatrix();
+}
+
+/* ---------- contact shadow under the feet (cheap AO blob) ---------- */
+
+let blobTex = null;
+function contactShadow() {
+  if (!blobTex) {
+    blobTex = canvasTex(128, 128, function (g, w) {
+      const grd = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+      grd.addColorStop(0, 'rgba(0,0,0,0.85)');
+      grd.addColorStop(0.45, 'rgba(0,0,0,0.5)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, w, w);
+    });
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25),
+    new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, toneMapped: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.006;
+  m.renderOrder = 1;
+  return m;
 }
 
 /* ---------- the punching bag (practice) ---------- */
@@ -686,6 +725,9 @@ function makeBag() {
   pivot.add(chain, bag, band);
   const root = new THREE.Group();
   root.add(pivot);
+  const sh = contactShadow();
+  sh.scale.setScalar(0.7);
+  root.add(sh);
   return { root: root, pivot: pivot, swing: 0, swingV: 0, isBag: true };
 }
 
@@ -707,6 +749,11 @@ function makeFighter(entry, side) {
   r.setPaint(paint.main || (side === 'red' ? '#ff7a1a' : '#5c8fd6'), paint.glow);
   r.root.rotation.y = side === 'red' ? Math.PI / 2 : -Math.PI / 2;
   r.hitPulse = 0;
+  // the corner colour lives in a rim light behind the robot, not in its paint
+  const rim = new THREE.PointLight(side === 'red' ? '#ff3b3b' : '#3d8bff', 7, 3.2, 1.6);
+  rim.position.set(0, 1.9, -0.75);
+  r.root.add(rim);
+  r.root.add(contactShadow());
   return r;
 }
 
@@ -810,53 +857,132 @@ function updatePopups(dt) {
 
 /* ---------- camera ---------- */
 
+const camTmp = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3() };
+
+function fighterPos(f, out) { return out.set(wx(f.x), 0, wz(f.z === undefined ? 500 : f.z)); }
+
+// handheld sway: a few slow sines, never a jerk
+function sway(t, k) {
+  return {
+    x: (Math.sin(t * 0.7) * 0.6 + Math.sin(t * 1.9 + 1) * 0.25) * k,
+    y: (Math.sin(t * 0.9 + 2) * 0.5 + Math.sin(t * 2.3) * 0.2) * k
+  };
+}
+
+// The gameplay camera (what the controls are relative to): behind and over the right shoulder of your robot,
+// or, with no player (Auto Battle), a TV camera side-on to the two fighters that orbits as they circle.
+function gameplayShot(st, dt) {
+  const me = st[fight.me || 'red'];
+  const op = st[fight.me === 'blue' ? 'red' : 'blue'];
+  const M = fighterPos(me, camTmp.a);
+  const O = fighterPos(op, camTmp.b);
+  const u = camTmp.c.copy(O).sub(M);
+  const d = Math.max(0.3, u.length());
+  u.divideScalar(d);
+  const right = camTmp.d.set(-u.z, 0, u.x);           // screen right when looking along u
+  const pos = new THREE.Vector3();
+  const look = new THREE.Vector3();
+  const tight = fight.excite;                          // dolly in on exchanges
+  if (fight.me) {
+    const back = 2.9 + 0.3 * d - 0.45 * tight;
+    pos.copy(M).addScaledVector(u, -back).addScaledVector(right, 1.5).setY(2.55 + 0.06 * d);
+    look.copy(M).addScaledVector(u, d * 0.75).addScaledVector(right, 0.2).setY(1.05);
+  } else {
+    // side-on: pick the side of the fighter line nearest to where the camera already is (no flips)
+    const mid = M.clone().add(O).multiplyScalar(0.5);
+    const n = right.clone();
+    const cur = stage.cam.pos.clone().sub(mid);
+    if (cur.dot(n) < 0) n.negate();
+    const dist = clamp(2.6 + d * 1.1 - 0.7 * tight, 2.6, 7);
+    pos.copy(mid).addScaledVector(n, dist).setY(1.45 + dist * 0.08);
+    look.copy(mid).setY(1.05);
+  }
+  // keep the camera inside the hall and out of the posts
+  pos.x = clamp(pos.x, -6, 6);
+  pos.z = clamp(pos.z, -6, 6);
+  return { pos: pos, look: look, fov: fight.size.w / fight.size.h < 1 ? 56 : 42 };
+}
+
+// Broadcast moments: quick cuts that hold for a beat, then cut back.
+function cutTo(kind, st, side) {
+  const f = st[side];
+  const P = fighterPos(f, new THREE.Vector3());
+  const yaw = f.yaw === undefined ? 0 : f.yaw;
+  const fwd = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const shot = { until: fight.t + 0.9, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40, kind: kind };
+  if (kind === 'impact') {
+    // punch-in from the side of the robot that got hit, close and a little low
+    // side-on to both fighters, low and close, aimed at the robot taking the hit
+    const o = st[side === 'red' ? 'blue' : 'red'];
+    const mid = fighterPos(o, new THREE.Vector3()).add(P).multiplyScalar(0.5);
+    const sideSign = stage.cam.pos.clone().sub(mid).dot(right) >= 0 ? 1 : -1;   // stay on the camera's side
+    shot.pos.copy(mid).addScaledVector(right, sideSign * 2.7).addScaledVector(fwd, 0.35).setY(1.15);
+    shot.look.copy(mid).addScaledVector(fwd, -0.15).setY(1.3);
+    shot.fov = 44;
+    shot.until = fight.t + 0.75;
+  } else if (kind === 'knockdown') {
+    // low, dramatic, from the floor
+    shot.pos.copy(P).addScaledVector(fwd, 2.4).addScaledVector(right, 1.2).setY(0.32);
+    shot.look.copy(P).addScaledVector(fwd, -0.4).setY(0.55);
+    shot.fov = 44;
+    shot.until = fight.t + 2.6;
+  }
+  // low cut cameras stay inside the ropes, so no rope crosses the lens
+  const lim = shot.pos.y < 1.6 ? RING_HALF - 0.35 : 6;
+  shot.pos.x = clamp(shot.pos.x, -lim, lim);
+  shot.pos.z = clamp(shot.pos.z, -lim, lim);
+  fight.cut = shot;
+  stage.cam.pos.copy(shot.pos);                      // a cut is instant
+  stage.cam.look.copy(shot.look);
+  stage.camera.fov = shot.fov;
+  stage.camera.updateProjectionMatrix();
+}
+
 function updateCamera(st, dt, t) {
   const s = stage;
   const cam = s.camera;
-  const aspect = fight.size.w / Math.max(1, fight.size.h);
-  const rx = wx(st.red.x);
-  const bx = wx(st.blue.x);
-  let mx = (rx + bx) / 2;
-  const sep = Math.abs(bx - rx);
-  const vfov = THREE.MathUtils.degToRad(cam.fov);
-  const hHalf = Math.atan(Math.tan(vfov / 2) * aspect);
-  const needHalfW = sep / 2 + 0.8;
-  let dist = needHalfW / Math.tan(hHalf);
-  dist = Math.max(dist, 1.25 / Math.tan(vfov / 2));          // keep the full robot height in view
-  dist = clamp(dist, 3.2, 11);
-  let lookY = 1.0;
-  let height = 1.35 + dist * 0.08;
-  const sway = Math.sin(t * 0.23) * 0.5;
-  // moments: a knockdown pulls in on the fallen robot; the end orbits the winner
   const result = st.result;
-  if (st.phase === 'count' || (result && result.method === 'ko')) {
-    const downSide = st.red.action === 'down' ? 'red' : st.blue.action === 'down' ? 'blue' : null;
-    if (downSide) {
-      mx = mx * 0.4 + wx(st[downSide].x) * 0.6;
-      dist = Math.max(3.4, dist * 0.75);
-      lookY = 0.7;
-      height = 2.6;
-    }
-  }
+  let target;
+  let k = 1 - Math.exp(-dt * 3.6);
   if (result && result.winner) {
+    // slow orbit around the winner
     fight.endT += dt;
-    const wxp = wx(st[result.winner].x);
-    const a = fight.endT * 0.35;
-    const target = tmpV.set(wxp + Math.sin(a) * 3.6, 1.8, Math.cos(a) * 3.6);
-    s.cam.pos.lerp(target, 1 - Math.exp(-dt * 2));
-    s.cam.look.lerp(tmpV2.set(wxp, 1.2, 0), 1 - Math.exp(-dt * 3));
+    const W = fighterPos(st[result.winner], new THREE.Vector3());
+    const a = fight.endT * 0.32 + (fight.endA || 0);
+    target = { pos: new THREE.Vector3(W.x + Math.sin(a) * 3.4, 1.7, W.z + Math.cos(a) * 3.4), look: W.clone().setY(1.25), fov: 42 };
+    k = 1 - Math.exp(-dt * 1.8);
+  } else if (fight.cut && t < fight.cut.until) {
+    target = fight.cut;
+    k = 1 - Math.exp(-dt * 0.8);                       // a cut drifts a little while it holds
   } else {
-    const target = tmpV.set(mx + sway, height, dist);
-    s.cam.pos.lerp(target, 1 - Math.exp(-dt * 3.2));
-    s.cam.look.lerp(tmpV2.set(mx, lookY, 0), 1 - Math.exp(-dt * 5));
+    fight.cut = null;
+    target = gameplayShot(st, dt);
+  }
+  s.cam.pos.lerp(target.pos, k);
+  s.cam.look.lerp(target.look, 1 - Math.exp(-dt * 5));
+  if (Math.abs(cam.fov - target.fov) > 0.05) {
+    cam.fov += (target.fov - cam.fov) * (1 - Math.exp(-dt * 4));
+    cam.updateProjectionMatrix();
   }
   s.cam.shake = Math.max(0, s.cam.shake - dt * 1.6);
   const sh = s.cam.shake * s.cam.shake;
+  const hand = sway(t, 0.035);
   cam.position.copy(s.cam.pos);
-  cam.position.x += (Math.random() - 0.5) * sh * 0.5;
-  cam.position.y += (Math.random() - 0.5) * sh * 0.5;
+  cam.position.x += hand.x + (Math.random() - 0.5) * sh * 0.5;
+  cam.position.y += hand.y + (Math.random() - 0.5) * sh * 0.5;
   cam.lookAt(s.cam.look);
   cam.rotation.z += (Math.random() - 0.5) * sh * 0.05;
+  // remember the gameplay camera's floor directions for screen-relative controls
+  const g = fight.cut || (result && result.winner) ? fight.basisShot : target;
+  if (!fight.cut && !(result && result.winner)) fight.basisShot = target;
+  if (g) {
+    const f = g.look.clone().sub(g.pos).setY(0);
+    if (f.lengthSq() > 1e-6) {
+      f.normalize();
+      fight.basis = { fx: f.x, fz: f.z, rx: -f.z, rz: f.x };
+    }
+  }
 }
 
 /* ---------- public ---------- */
@@ -874,13 +1000,14 @@ function start(wrap, opts) {
   stop();
   fight = {
     wrap: wrap, opts: opts, popups: [], size: { w: 1, h: 1 }, t: 0, endT: 0, lastX: {}, hitStop: 0, excite: 0,
+    me: opts.playerSide || null, cut: null, basis: null, basisShot: null, endA: Math.random() * 6.28,
     red: makeFighter(opts.red, 'red'),
     blue: makeFighter(opts.blue, 'blue')
   };
   stage.scene.add(fight.red.root, fight.blue.root);
   wrap.insertBefore(stage.renderer.domElement, wrap.firstChild);
   wrap.classList.add('is-3d');
-  stage.cam.pos.set(0, 2.2, 8);
+  stage.cam.pos.set(opts.playerSide === 'blue' ? 4.5 : -4.5, 2.4, 2.2);
   stage.cam.look.set(0, 1, 0);
   stage.cam.shake = 0;
   stage.perf.acc = 0;
@@ -892,7 +1019,9 @@ function start(wrap, opts) {
 
 function poseOne(node, f, st, side, dt) {
   const x = wx(f.x);
-  node.root.position.set(x, 0, 0);
+  const z = wz(f.z === undefined ? 500 : f.z);
+  node.root.position.set(x, 0, z);
+  if (f.yaw !== undefined) node.root.rotation.y = rotY(f.yaw);
   if (node.isBag) {
     node.swingV += -node.swing * 40 * dt;
     node.swingV *= 1 - 1.8 * dt;
@@ -901,19 +1030,27 @@ function poseOne(node, f, st, side, dt) {
     return;
   }
   const last = fight.lastX[side];
-  fight.lastX[side] = f.x;
-  const facing = side === 'red' ? 1 : -1;
-  const moveDir = last === undefined || dt <= 0 ? 0 : clamp((f.x - last) * facing / (dt * 160), -1, 1);
+  fight.lastX[side] = { x: f.x, z: f.z || 500 };
+  const yaw = f.yaw === undefined ? (side === 'red' ? 0 : Math.PI) : f.yaw;
+  let fwd = 0;
+  let sideMove = 0;
+  if (last && dt > 0) {
+    const dx = (f.x - last.x) / (dt * 160);
+    const dz = ((f.z || 500) - last.z) / (dt * 160);
+    fwd = clamp(dx * Math.cos(yaw) + dz * Math.sin(yaw), -1, 1);
+    sideMove = clamp(-dx * Math.sin(yaw) + dz * Math.cos(yaw), -1, 1);
+  }
   const other = st[side === 'red' ? 'blue' : 'red'];
-  const centers = Math.abs(other.x - f.x) * PX;
+  const centers = Math.hypot(other.x - f.x, (other.z || 500) - (f.z || 500)) * PX;
   let reachNeed = 0;
   if (f.move && MOVE_REACH[f.move]) reachNeed = Math.min(centers - 1.0, MOVE_REACH[f.move] * PX - 0.3);
   const health = f.maxIntegrity ? f.integrity / f.maxIntegrity : 1;
   const hurt = f.action === 'down' ? 0 : clamp((0.35 - health) / 0.3, 0, 1);
   const win = !!(st.result && st.result.winner === side);
   node.poseFight(f, {
-    dt: dt, t: fight.t, moving: Math.abs(moveDir), moveDir: moveDir, reachNeed: reachNeed, win: win,
-    hurt: hurt, seed: side === 'red' ? 0 : 2
+    dt: dt, t: fight.t, moving: Math.hypot(fwd, sideMove), moveDir: fwd, moveSide: sideMove, reachNeed: reachNeed,
+    win: win, hurt: hurt, seed: side === 'red' ? 0 : 2,
+    ko: !!(st.result && st.result.method === 'ko' && st.result.winner !== side)
   });
   // eyes: flicker when badly hurt, dim when down, dark after a KO
   let eyes = 1;
@@ -950,7 +1087,7 @@ function onEvent(e, st) {
     const dir = e.side === 'red' ? 1 : -1;
     const big = e.move === 'uppercut' || (e.move === 'hook' && !e.blocked);
     let at;
-    if (att.isBag) at = tmpV.set(wx(st[e.side].x) + dir * 0.4, 1.4, 0);
+    if (att.isBag) at = tmpV.set(wx(st[e.side].x) + dir * 0.4, 1.4, wz(st[e.side].z || 500));
     else at = att.fistWorld(att._hand(e.move, st[e.side].punchId), tmpV);
     burst(at.clone(), dir, e.blocked, big);
     if (def.isBag) def.swingV += -dir * (e.move === 'uppercut' ? 2.6 : e.move === 'hook' ? 2 : 1.4);
@@ -960,15 +1097,21 @@ function onEvent(e, st) {
       def.hitPulse = (def.hitPulse || 0) + 1;
     }
     stage.cam.shake = Math.max(stage.cam.shake, e.blocked ? 0.15 : clamp(e.damage / 18, 0.25, 0.8));
-    if (!e.blocked && e.move !== 'jab') fight.hitStop = 0.07;
+    // hit-stop scaled to the punch
+    if (!e.blocked) fight.hitStop = Math.max(fight.hitStop, e.move === 'uppercut' ? 0.12 : e.move === 'hook' ? 0.08 : 0.035);
+    if (!e.blocked && (e.move === 'uppercut' || e.damage >= 9 || e.combo >= 2) && !fight.cut && Math.random() < 0.7) {
+      cutTo('impact', st, e.target);
+    }
     fight.excite = Math.min(1, fight.excite + (e.blocked ? 0.05 : big ? 0.35 : 0.12));
-    const head = def.isBag ? tmpV2.set(wx(st[e.target].x), 2.1, 0) : def.headWorld(tmpV2);
+    const head = def.isBag ? tmpV2.set(wx(st[e.target].x), 2.1, wz(st[e.target].z || 500)) : def.headWorld(tmpV2);
     popup((e.blocked ? 'Block ' : '') + (Math.round(e.damage * 10) / 10).toFixed(1), head.add(new THREE.Vector3(0, 0.35, 0)), e.blocked ? 'block' : 'hit');
   } else if (e.type === 'miss') {
     const target = fight[e.side === 'red' ? 'blue' : 'red'];
-    const pos = target.isBag ? tmpV2.set(wx(st[e.side === 'red' ? 'blue' : 'red'].x), 2.1, 0) : target.headWorld(tmpV2);
+    const tf = st[e.side === 'red' ? 'blue' : 'red'];
+    const pos = target.isBag ? tmpV2.set(wx(tf.x), 2.1, wz(tf.z || 500)) : target.headWorld(tmpV2);
     popup(e.dodged ? 'Dodged!' : 'Miss', pos.add(new THREE.Vector3(0, 0.35, 0)), 'miss');
   } else if (e.type === 'knockdown') {
+    cutTo('knockdown', st, e.side);
     stage.cam.shake = 1;
     fight.hitStop = 0.25;
     fight.excite = 1;
@@ -1013,6 +1156,7 @@ arena.stage3d = {
   isSupported: function () { return !failed && webglOK(); },
   start: start, render: render, onEvent: onEvent, stop: stop, setEnabled: setEnabled,
   setQuality: setQuality,
+  floorBasis: function () { return fight && fight.basis ? fight.basis : null; },
   quality: function () { return { setting: qualityPref, now: stage ? stage.quality : startQuality() }; },
   isActive: function () { return !!fight; }
 };
