@@ -136,10 +136,15 @@
           const id = me.skills[i];
           const ok = (me.action === 'idle' || me.action === 'recover');
           if (!ok) continue;
+          const hp = me.maxIntegrity ? me.integrity / me.maxIntegrity : 1;
           if (id === 'charge_rush' && v.gap > 160 && v.gap < 420 && me.energy >= 25 && rng() < 0.04) return withSkill(i);
-          if (id === 'emp_shock' && v.gap < 150 && me.energy >= 30 && rng() < 0.03) return withSkill(i);
-          if (id === 'overdrive' && v.gap < 220 && me.energy >= 40 && rng() < 0.02) return withSkill(i);
+          if (id === 'emp_shock' && v.gap < 150 && me.energy >= 25 + 20 && rng() < 0.03) return withSkill(i);
+          if (id === 'overdrive' && v.gap < 200 && me.energy >= 75 && hp > 0.3 && rng() < 0.05) return withSkill(i);   // only with a full tank
           if (id === 'counter_parry' && op.action === 'windup' && op.move !== 'jab' && v.gap < 150 && rng() < 0.25 * p.block * 2) return withSkill(i);
+          if (id === 'rocket_fist' && v.gap > 90 && v.gap < 200 && me.energy >= 30 && op.action !== 'windup' && rng() < 0.03) return withSkill(i);
+          if (id === 'spinning_backfist' && v.gap < 110 && me.energy >= 22 && rng() < (op.action === 'dodge' ? 0.5 : 0.035)) return withSkill(i);
+          if (id === 'ground_pound' && v.gap < 160 && me.energy >= 30 && rng() < (me.onRopes ? 0.12 : 0.03)) return withSkill(i);
+          if (id === 'field_repair' && hp < 0.5 && v.gap > 280 && me.energy >= 35 && op.action !== 'rush' && rng() < 0.06) return withSkill(i);
         }
       }
       if (L >= 3 && op.combo >= 1 && me.energy >= 25 && rng() < 0.08 * L / 5) return input(0, false, 'dodge');
@@ -148,6 +153,11 @@
       if (me.superM >= 100 && L >= 2 && me.energy >= COST.uppercut && (me.action === 'idle' || me.action === 'recover')) {
         if (v.gap <= REACH.uppercut - 5) return input(0, false, 'uppercut');
         if (rng() < 0.5) return input(fwd, false, null);
+      }
+
+      // The opponent is stunned or staggered and close: punish it with a combo (level 2+).
+      if (L >= 2 && op.action === 'stagger' && !mem.plan.length && v.gap < 140 && me.energy >= COMBO_ENERGY && me.action === 'idle') {
+        mem.plan = COMBOS[Math.floor(rng() * COMBOS.length)].slice();
       }
 
       // A planned combo (level 4+): throw the next punch as soon as the last one is done.

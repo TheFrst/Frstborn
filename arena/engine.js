@@ -66,20 +66,36 @@
     jab: { energy: 10, windupMs: function (s) { return 250 - 20 * s; }, reach: 150, damage: 4, blocked: 0.25 },
     hook: { energy: 18, windupMs: function (s) { return 400 - 25 * s; }, reach: 120, damage: 8, blocked: 0.25 },
     uppercut: { energy: 28, windupMs: function (s) { return 600 - 30 * s; }, reach: 100, damage: 13, blocked: 0.4 },
-    // the strike at the end of a Charge Rush (the skill pays the energy)
-    rush: { energy: 0, windupMs: function () { return 1; }, reach: 140, damage: 10, blocked: 0.35 }
+    // Skill strikes (the skill pays the energy). push = extra shove in px/s; anyAngle = no need to face the target;
+    // noDodge = a back-step doesn't save you; stagger = always staggers.
+    rush: { energy: 0, windupMs: function () { return 1; }, reach: 140, damage: 7, blocked: 0.5, push: 1700 },
+    rocket: { energy: 0, windupMs: function () { return 700; }, reach: 240, damage: 16, blocked: 0.4, push: 500, stagger: true },
+    backfist: { energy: 0, windupMs: function () { return 450; }, reach: 130, damage: 12, blocked: 0.35, anyAngle: true, noDodge: true },
+    pound: { energy: 0, windupMs: function () { return 450; }, reach: 190, damage: 9, blocked: 0.7, anyAngle: true, push: 900, stagger: true }
   };
+  const BASIC = { jab: true, hook: true, uppercut: true };
 
-  // Skills: two slots per robot, chosen in the garage. Names are placeholders until Samuel decides.
+  // Skills (owner's approved list, 2026-11-29): two slots per robot, chosen in the garage; all 8 open for testing.
+  // Display names live in robots/parts.js: Rocket Fist, Charge Rush, Spinning Backfist, Ground Pound, EMP Stun
+  // (emp_shock), Counter Parry, Overdrive, Pit Stop (field_repair). Keep energy / cooldown in sync with parts.js.
   const SKILLS = {
-    overdrive: { energy: 20, cooldownMs: 14000, locked: false },
-    charge_rush: { energy: 25, cooldownMs: 12000, locked: false },
-    emp_shock: { energy: 30, cooldownMs: 18000, locked: false },
-    counter_parry: { energy: 15, cooldownMs: 10000, locked: false },
-    ground_pound: { energy: 30, cooldownMs: 16000, locked: true },
-    field_repair: { energy: 35, cooldownMs: 30000, locked: true }
+    rocket_fist: { energy: 30, cooldownMs: 16000 },
+    charge_rush: { energy: 25, cooldownMs: 12000 },
+    spinning_backfist: { energy: 22, cooldownMs: 11000 },
+    ground_pound: { energy: 30, cooldownMs: 16000 },
+    emp_shock: { energy: 25, cooldownMs: 14000 },
+    counter_parry: { energy: 15, cooldownMs: 12000 },
+    overdrive: { energy: 20, cooldownMs: 16000 },
+    field_repair: { energy: 35, cooldownMs: 30000 }
   };
-  const OVERDRIVE_TICKS = ticks(4000);
+  const SKILL_MOVE = { rocket_fist: 'rocket', spinning_backfist: 'backfist', ground_pound: 'pound' };
+  const OVERDRIVE_TICKS = ticks(5000);
+  const OVERDRIVE_DEALT = 1.3;                               // stronger punches...
+  const OVERDRIVE_TAKEN = 1.15;                              // ...but you take more
+  const EMP_TICKS = ticks(1000);
+  const COUNTER_TICKS = ticks(1500);                         // after a catch, the next punch does double damage
+  const REPAIR_TICKS = ticks(1500);
+  const REPAIR_SHARE = 0.13;
   const RUSH_TICKS = ticks(420);
   const RUSH_SPEED = 560;                                    // px per second
   const EMP_RANGE = 200;
@@ -134,6 +150,7 @@
     f.cooldown = f.skills.map(function () { return 0; });
     f.overdrive = 0;
     f.parry = 0;
+    f.counter = 0;
     if (control.indexOf('ai:') === 0 && arena.ai) {
       const bits = control.split(':');
       f.brain = arena.ai.create(Number(bits[1]), rng, bits[2] || null);
@@ -145,13 +162,13 @@
     if (!Array.isArray(list)) return [];
     const out = [];
     list.slice(0, 2).forEach(function (id) {
-      if (typeof id === 'string' && SKILLS[id] && !SKILLS[id].locked && out.indexOf(id) === -1) out.push(id);
+      if (typeof id === 'string' && SKILLS[id] && out.indexOf(id) === -1) out.push(id);
     });
     return out;
   }
 
   function windupTicks(move, speed, overdrive) {
-    return Math.max(1, Math.round(ticks(MOVES[move].windupMs(speed)) * (overdrive ? 0.7 : 1)));
+    return Math.max(1, Math.round(ticks(MOVES[move].windupMs(speed)) * (overdrive ? 0.75 : 1)));
   }
 
   arena.createFight = function (opts) {
@@ -203,6 +220,7 @@
       f.kbz = 0;
       f.overdrive = 0;
       f.parry = 0;
+      f.counter = 0;
       f.buffer = null;
       f.bufferLeft = 0;
       f.combo = 0;
@@ -303,7 +321,10 @@
         setAction(f, 'windup', 1, 'rush');
         emit({ type: 'windup', side: f.side, move: 'rush' });
       } else if (f.action === 'dodge') setAction(f, 'recover', RECOVERY_TICKS, 'dodge');
-      else setAction(f, 'idle');
+      else if (f.action === 'repair') {
+        setAction(f, 'idle');
+        emit({ type: 'repaired', side: f.side });
+      } else setAction(f, 'idle');
     }
 
     function findChain(list) {
@@ -332,7 +353,7 @@
       // named chains count clean hits only
       if (!inCombo) att.chain = [];
       let chain = null;
-      if (!blocked) {
+      if (!blocked && BASIC[move]) {
         att.chain.push(move);
         if (att.chain.length > 4) att.chain.shift();
         chain = findChain(att.chain);
@@ -340,8 +361,11 @@
       }
       const finisher = att.finisher;
       att.finisher = false;
-      const raw = mv.damage * (move === 'rush' ? 1 + 0.06 * att.stats.power : 1) * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
-        (1 + 0.1 * att.combo) * (chain ? 1 + chain.bonus : 1) * (finisher ? 2.2 : 1) *
+      const countered = att.counter > 0;                    // Counter Parry: the hit back does double damage
+      att.counter = 0;
+      const raw = mv.damage * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
+        (1 + 0.1 * att.combo) * (chain ? 1 + chain.bonus : 1) * (finisher ? 2.2 : 1) * (countered ? 2 : 1) *
+        (att.overdrive > 0 ? OVERDRIVE_DEALT : 1) * (def.overdrive > 0 ? OVERDRIVE_TAKEN : 1) *
         (blocked ? (finisher ? 0.6 : mv.blocked) : 1);
       const dmg10 = Math.round(raw * 10);
       att.damage10 += dmg10;
@@ -351,20 +375,27 @@
       def.combo = 0;
       def.lastHitTick = -1e9;
       // a clean hit shoves the robot back along the line of the punch (px per second, fades fast)
-      if (!blocked && def.control !== 'dummy') {
+      if (def.control !== 'dummy' && (!blocked || mv.push)) {
         const d = Math.hypot(def.x - att.x, def.z - att.z) || 1;
-        const push = 16 * dmg10 / 10 * (move === 'uppercut' ? 1.3 : move === 'hook' ? 1.1 : 0.7);
+        const push = (blocked ? 0 : 16 * dmg10 / 10 * (move === 'uppercut' ? 1.3 : move === 'hook' ? 1.1 : 0.7)) +
+          (mv.push || 0) * (blocked ? 0.5 : 1);
         def.kbx += (def.x - att.x) / d * push;
         def.kbz += (def.z - att.z) / d * push;
       }
-      const stagger = finisher || (!blocked && move === 'uppercut');
+      // a hit stops a Pit Stop
+      if (def.action === 'repair') {
+        setAction(def, 'idle');
+        emit({ type: 'repairStopped', side: def.side });
+      }
+      const stagger = finisher || (!blocked && (move === 'uppercut' || !!mv.stagger)) || move === 'pound';
       if (stagger) {
         setAction(def, 'stagger', STAGGER_TICKS);
         def.buffer = null;
         def.bufferLeft = 0;
       }
       emit({ type: 'hit', side: att.side, target: def.side, move: move, damage: dmg10 / 10,
-        blocked: blocked, combo: att.combo, stagger: stagger, chain: chain ? chain.name : null, finisher: finisher });
+        blocked: blocked, combo: att.combo, stagger: stagger, chain: chain ? chain.name : null, finisher: finisher,
+        countered: countered, skill: !BASIC[move] });
       if (chain) emit({ type: 'chain', side: att.side, name: chain.name, bonus: chain.bonus });
       // the super meter: landing fills it, a good block fills the defender's a little
       if (!finisher) addSuper(att, blocked ? 1 : dmg10 / 10 * 1.4);
@@ -376,9 +407,10 @@
       const outcomes = strikes.map(function (att) {
         const def = other(att);
         const move = att.move;
-        if (gap() > MOVES[move].reach || aim(att) < ARC_COS) return { att: att, def: def, move: move, hit: false, dodged: false };
-        if (def.action === 'dodge') return { att: att, def: def, move: move, hit: false, dodged: true };
-        if (def.parry > 0) return { att: att, def: def, move: move, hit: false, parried: true };
+        const mv = MOVES[move];
+        if (gap() > mv.reach || (!mv.anyAngle && aim(att) < ARC_COS)) return { att: att, def: def, move: move, hit: false, dodged: false };
+        if (def.action === 'dodge' && !mv.noDodge) return { att: att, def: def, move: move, hit: false, dodged: true };
+        if (def.parry > 0 && move !== 'pound') return { att: att, def: def, move: move, hit: false, parried: true };
         return { att: att, def: def, move: move, hit: true, blocked: def.blocking };
       });
       outcomes.forEach(function (o) { setAction(o.att, 'recover', RECOVERY_TICKS, o.move); });
@@ -387,11 +419,12 @@
         else if (o.parried) {
           // Counter-Parry: no damage, the attacker is thrown off balance
           o.def.parry = 0;
-          setAction(o.att, 'stagger', STAGGER_TICKS);
+          o.def.counter = COUNTER_TICKS;
+          setAction(o.att, 'stagger', ticks(330));
           o.att.buffer = null;
           o.att.combo = 0;
           o.att.chain = [];
-          addSuper(o.def, 15);
+          addSuper(o.def, 10);
           emit({ type: 'parry', side: o.def.side, target: o.att.side, move: o.move });
         } else {
           if (o.dodged) addSuper(o.def, 7);
@@ -442,14 +475,24 @@
         setAction(f, 'rush', RUSH_TICKS, 'rush');
       } else if (id === 'emp_shock') {
         if (gap() <= EMP_RANGE && o.action !== 'down') {
-          setAction(o, 'stagger', ticks(600 + 80 * f.stats.energy));
+          if (o.action === 'repair') emit({ type: 'repairStopped', side: o.side });
+          setAction(o, 'stagger', EMP_TICKS);
           o.buffer = null;
           o.bufferLeft = 0;
           o.blocking = false;
           emit({ type: 'stun', side: f.side, target: o.side });
         }
       } else if (id === 'counter_parry') {
-        f.parry = ticks(450 + 50 * f.stats.speed);
+        f.parry = ticks(380 + 40 * f.stats.speed);
+      } else if (SKILL_MOVE[id]) {
+        // Rocket Fist, Spinning Backfist, Ground Pound: a wind-up, then a strike like any punch
+        const move = SKILL_MOVE[id];
+        f.punchId += 1;
+        f.thrown += 1;
+        setAction(f, 'windup', windupTicks(move, f.stats.speed, false), move);
+        emit({ type: 'windup', side: f.side, move: move, skill: true });
+      } else if (id === 'field_repair') {
+        setAction(f, 'repair', REPAIR_TICKS, 'repair');
       }
       emit({ type: 'skill', side: f.side, id: id, slot: slot });
     }
@@ -627,6 +670,9 @@
         for (let i = 0; i < f.cooldown.length; i++) if (f.cooldown[i] > 0) f.cooldown[i] -= 1;
         if (f.overdrive > 0) f.overdrive -= 1;
         if (f.parry > 0) f.parry -= 1;
+        if (f.counter > 0) f.counter -= 1;
+        // Pit Stop: Integrity comes back while the robot works on itself
+        if (f.action === 'repair') f.hp10 = Math.min(f.max10, f.hp10 + Math.ceil(f.max10 * REPAIR_SHARE / REPAIR_TICKS));
       });
       both.forEach(function (f) { applyIntent(f, intents[f.side]); });
       both.forEach(turnFighter);
@@ -683,7 +729,7 @@
     function view(f) {
       return {
         side: f.side, control: f.control, x: f.x, z: f.z, yaw: f.yaw, onRopes: f.onRopes, aim: aim(f),
-        superM: f.superM, finisher: f.finisher, overdrive: f.overdrive > 0, parry: f.parry > 0,
+        superM: f.superM, finisher: f.finisher, overdrive: f.overdrive > 0, parry: f.parry > 0, counter: f.counter > 0,
         skills: f.skills.map(function (id, i) {
           return { id: id, cdMs: f.cooldown[i] * STEP_MS, cdMaxMs: SKILLS[id].cooldownMs, energy: SKILLS[id].energy };
         }),

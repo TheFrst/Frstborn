@@ -31,6 +31,8 @@
       parts: { head: 'optic_dome', body: 'barrel_frame', arms: 'spring_arms', legs: 'stride_legs' },
       tune: { motor: 0, gearRatio: 0, plating_mm: 6, stance: 0 },
       gear: [], paint: { main: '#ff7a1a', glow: '#2ee6c5' }, decals: ['number', 'bolt'],
+      look: { trim: '#9aa3ad', wear: 1, parts: {} },
+      skills: ['overdrive', 'charge_rush'],
       specs: {}, submission: null
     };
   }

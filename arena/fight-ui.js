@@ -30,13 +30,20 @@
   };
   const SKILL_KEYS = { q: 0, e: 1 };
   const SKILL_ICONS = {
-    overdrive: 'sk-overdrive', charge_rush: 'sk-rocket', emp_shock: 'sk-shock', counter_parry: 'sk-guard',
-    ground_pound: 'sk-stomp', field_repair: 'sk-repair'
+    rocket_fist: 'sk-rocket-fist', charge_rush: 'sk-charge-rush', spinning_backfist: 'sk-spinning-backfist',
+    ground_pound: 'sk-ground-pound', emp_shock: 'sk-emp-stun', counter_parry: 'sk-counter-parry',
+    overdrive: 'sk-overdrive', field_repair: 'sk-pit-stop'
   };
   const SKILL_NAMES = {
-    overdrive: 'Overdrive', charge_rush: 'Charge Rush', emp_shock: 'EMP Shock', counter_parry: 'Counter-Parry',
-    ground_pound: 'Ground Pound', field_repair: 'Field Repair'
+    rocket_fist: 'Rocket Fist', charge_rush: 'Charge Rush', spinning_backfist: 'Spinning Backfist',
+    ground_pound: 'Ground Pound', emp_shock: 'EMP Stun', counter_parry: 'Counter Parry',
+    overdrive: 'Overdrive', field_repair: 'Pit Stop'
   };
+  const SKILL_SOUND = {
+    rocket_fist: 'charge', charge_rush: 'rush', spinning_backfist: 'whoosh', ground_pound: 'servo', emp_shock: 'emp',
+    counter_parry: 'servo', overdrive: 'overdrive', field_repair: 'repair'
+  };
+  const HIT_SOUND = { rush: 'hook', rocket: 'rocket', backfist: 'hook', pound: 'pound' };
   const COMBO_WINDOW_MS = 600;
   // Gamepad (standard layout): left stick moves; A jab, X hook, Y uppercut, B dodge, bumpers/triggers block.
   const PAD_PRESS = { 0: 'jab', 2: 'hook', 3: 'uppercut', 1: 'dodge' };
@@ -212,6 +219,31 @@
         [0.12, 0.26, 0.45, 0.7].forEach(function (a) { metal(c, 400 + Math.random() * 1200, 0.3, 0.07, a); });
       },
       superReady: function (c) { [0, 0.08, 0.16].forEach(function (a, k) { tone(c, 660 * (1 + k * 0.25), 660 * (1 + k * 0.25), 0.35, 'triangle', 0.06, a); }); },
+      // skills
+      charge: function (c) { tone(c, 120, 620, 0.7, 'sawtooth', 0.04); noise(c, 0.7, 2200, 0.06, 0.5, 0, 'bandpass', 0.8); },
+      rocket: function (c) {
+        noise(c, 0.35, 900, 0.5, 0.004, 0, 'lowpass', 0.6, true);
+        sub(c, 140, 30, 0.6, 0.9);
+        metal(c, 280, 0.9, 0.16);
+        noise(c, 0.2, 5200, 0.2, 0.003, 0.02, 'highpass', 0.7);
+      },
+      rush: function (c) { noise(c, 0.42, 700, 0.16, 0.2, 0, 'bandpass', 0.5); tone(c, 90, 180, 0.4, 'sawtooth', 0.03); },
+      pound: function (c) {
+        sub(c, 95, 24, 0.9, 1);
+        noise(c, 0.5, 420, 0.7, 0.003, 0, 'lowpass', 0.5, true);
+        noise(c, 0.9, 1400, 0.12, 0.05, 0.05, 'bandpass', 0.5);
+      },
+      emp: function (c) {
+        tone(c, 1800, 120, 0.35, 'square', 0.05);
+        noise(c, 0.3, 4200, 0.16, 0.003, 0, 'bandpass', 3);
+        [0.05, 0.13, 0.22].forEach(function (a) { noise(c, 0.04, 6000, 0.12, 0.002, a, 'highpass', 0.7); });
+      },
+      overdrive: function (c) { tone(c, 160, 900, 0.5, 'sawtooth', 0.045); noise(c, 0.5, 3000, 0.07, 0.3, 0, 'bandpass', 0.7); },
+      repair: function (c) {
+        [0, 0.18, 0.36, 0.54, 0.72, 0.9].forEach(function (a, k) { tone(c, 900 + (k % 2) * 300, 700, 0.07, 'square', 0.035, a); });
+        noise(c, 1.1, 5200, 0.04, 0.2, 0, 'highpass', 0.6);
+      },
+      parry: function (c) { metal(c, 1900, 0.5, 0.14); metal(c, 2850, 0.35, 0.08, 0.02); },
       finisher: function (c) {
         SOUNDS.uppercut(c);
         sub(c, 60, 20, 1.4, 0.9, 0.02);
@@ -415,9 +447,9 @@
   function comboHit(e, now) {
     const side = run.playerSide || 'red';
     if (e.side !== side) { if (e.target === side && !e.blocked) run.comboHits = 0; return; }
-    run.comboHits = (now <= run.comboEnds ? run.comboHits : 0) + 1;
-    run.comboEnds = now + COMBO_WINDOW_MS * 1.6;
-    run.comboSpan = COMBO_WINDOW_MS * 1.6;
+    run.comboHits = e.combo > 0 ? Math.max(1, run.comboHits) + 1 : 1;
+    run.comboEnds = now + COMBO_WINDOW_MS;
+    run.comboSpan = COMBO_WINDOW_MS;
     run.comboBonus = (e.chain ? e.chain + '  ' : '') + (e.combo > 0 ? '+' + (e.combo * 10) + '% damage' : '');
     if (!ui.comboMeter || run.comboHits < 2) return;
     const m = ui.comboMeter;
@@ -1073,7 +1105,7 @@
     if (!run.s3) popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
     node.recoil = e.blocked ? 0.35 : 1;
     if (node.bag) node.swingV += dir * (e.move === 'uppercut' ? 0.026 : e.move === 'hook' ? 0.02 : 0.014);
-    sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : e.move === 'rush' ? 'hook' : e.move));
+    sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : (HIT_SOUND[e.move] || e.move)));
     if (!e.blocked && (e.finisher || (e.move === 'uppercut' && e.damage >= 11))) sound.play('roar');
     if (run.opts.mode === 'practice' && e.side === run.playerSide) {
       run.practice.total += e.damage;
@@ -1113,15 +1145,17 @@
           sound.play('servo');
           break;
         case 'skill':
-          sound.play(e.id === 'charge_rush' ? 'whoosh' : e.id === 'emp_shock' ? 'superReady' : 'servo');
+          sound.play(SKILL_SOUND[e.id] || 'servo');
           break;
         case 'stun':
-          sound.play('block');
+          sound.play('emp');
           break;
         case 'parry':
-          sound.play('block');
-          sound.play('superReady');
+          sound.play('parry');
           sound.play('crowd');
+          break;
+        case 'repaired':
+          sound.play('superReady');
           break;
         case 'breaker':
           sound.play('block');
@@ -1506,7 +1540,9 @@
     const own = entry.skills || (entry.design && entry.design.skills);
     if (Array.isArray(own) && own.length) return own.slice(0, 2);
     if (entry.control === 'player') return [];
-    const pairs = [['charge_rush', 'counter_parry'], ['overdrive', 'emp_shock'], ['charge_rush', 'emp_shock'], ['overdrive', 'counter_parry']];
+    const pairs = [['charge_rush', 'counter_parry'], ['overdrive', 'emp_shock'], ['rocket_fist', 'field_repair'],
+      ['spinning_backfist', 'ground_pound'], ['rocket_fist', 'emp_shock'], ['ground_pound', 'overdrive'],
+      ['spinning_backfist', 'counter_parry'], ['charge_rush', 'field_repair']];
     const name = String(entry.name || '');
     let h = 0;
     for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;

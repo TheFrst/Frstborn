@@ -457,16 +457,25 @@ function buildStage() {
   const buckleGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10);
   buckleGeo.rotateX(Math.PI / 2);
   const eyeGeo = new THREE.TorusGeometry(0.03, 0.009, 6, 12);
+  // one group per side of the ring (ropes + their turnbuckles), so a side can fade when the camera is behind it
+  const ropeSides = [
+    { nx: 0, nz: -1, group: new THREE.Group(), mats: [], k: 1 },
+    { nx: 0, nz: 1, group: new THREE.Group(), mats: [], k: 1 },
+    { nx: -1, nz: 0, group: new THREE.Group(), mats: [], k: 1 },
+    { nx: 1, nz: 0, group: new THREE.Group(), mats: [], k: 1 }
+  ];
+  const cornerPosts = [];
   corners.forEach(function (c) {
     const px = c[0] * RING_HALF;
     const pz = c[1] * RING_HALF;
-    const post = new THREE.Mesh(postGeo, steel);
+    const post = new THREE.Mesh(postGeo, steel.clone());
     post.position.set(px, 0.75, pz);
     post.castShadow = true;
-    const pad = new THREE.Mesh(padGeo, padMat[c[2]]);
+    const pad = new THREE.Mesh(padGeo, padMat[c[2]].clone());
     pad.position.set(px - c[0] * 0.09, 0.86, pz - c[1] * 0.09);
     pad.castShadow = true;
     ring.add(post, pad);
+    cornerPosts.push({ x: px, z: pz, objs: [post, pad], k: 1 });
     // turnbuckles: one per rope per side, pointing along that rope
     ROPE_Y.forEach(function (y) {
       [[0, -c[1]], [-c[0], 0]].forEach(function (dir) {
@@ -477,32 +486,30 @@ function buildStage() {
         e.position.set(px + dir[0] * 0.33, y, pz + dir[1] * 0.33);
         e.lookAt(px, y, pz);
         e.rotateY(Math.PI / 2);
-        ring.add(b, e);
+        // it runs along x -> it sits on a z side (the side of this corner), and the other way round
+        const side = dir[0] !== 0
+          ? ropeSides.find(function (sd) { return sd.nz === c[1]; })
+          : ropeSides.find(function (sd) { return sd.nx === c[0]; });
+        side.group.add(b, e);
       });
     });
   });
-  // ropes: thick, sagging tubes between the turnbuckles (no front ropes: they'd cross the camera)
-  const ropeMats = [
-    new THREE.MeshStandardMaterial({ color: '#e9e9ee', roughness: 0.55 }),
-    new THREE.MeshStandardMaterial({ color: '#ff7a1a', roughness: 0.5 }),
-    new THREE.MeshStandardMaterial({ color: '#e9e9ee', roughness: 0.55 })
-  ];
-  const sides = [
-    [[-RING_HALF + 0.36, -RING_HALF], [RING_HALF - 0.36, -RING_HALF]],
-    [[-RING_HALF, -RING_HALF + 0.36], [-RING_HALF, RING_HALF - 0.36]],
-    [[RING_HALF, -RING_HALF + 0.36], [RING_HALF, RING_HALF - 0.36]]
-  ];
-  ROPE_Y.forEach(function (y, i) {
-    sides.forEach(function (sd) {
-      const a = new THREE.Vector3(sd[0][0], y, sd[0][1]);
-      const b = new THREE.Vector3(sd[1][0], y, sd[1][1]);
+  // ropes: thick, sagging tubes between the turnbuckles
+  ropeSides.forEach(function (sd) {
+    const along = sd.nx !== 0 ? [0, 1] : [1, 0];
+    ROPE_Y.forEach(function (y, i) {
+      const a = new THREE.Vector3(sd.nx * RING_HALF - along[0] * (RING_HALF - 0.36), y, sd.nz * RING_HALF - along[1] * (RING_HALF - 0.36));
+      const b = new THREE.Vector3(sd.nx * RING_HALF + along[0] * (RING_HALF - 0.36), y, sd.nz * RING_HALF + along[1] * (RING_HALF - 0.36));
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y -= 0.07;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-      const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.03, 10, false), ropeMats[i]);
+      const mat = new THREE.MeshStandardMaterial({ color: i === 1 ? '#ff7a1a' : '#e9e9ee', roughness: 0.55, transparent: true });
+      const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.03, 10, false), mat);
       rope.castShadow = i === 2;
-      ring.add(rope);
+      sd.mats.push(mat);
+      sd.group.add(rope);
     });
+    ring.add(sd.group);
   });
   // steps at the near-left corner
   const stepMat = new THREE.MeshStandardMaterial({ color: '#181b24', roughness: 0.7, metalness: 0.2 });
@@ -679,6 +686,7 @@ function buildStage() {
     renderer: renderer, scene: scene, camera: camera, key: key, flash: flash, haze: haze,
     composer: composer, bloom: bloom, finish: finish,
     sparks: sparks, sparkGeo: sparkGeo, flashes: flashes, flashGeo: flashGeo, seats: seats, led: led, dust: dust,
+    ropeSides: ropeSides, cornerPosts: cornerPosts,
     smoke: smoke,
     cam: { pos: new THREE.Vector3(0, 2, 7), look: new THREE.Vector3(0, 1, 0), shake: 0 },
     perf: { acc: 0, frames: 0, drops: 0 },
@@ -907,6 +915,23 @@ function shards(at, dx, dz, count) {
   }
 }
 
+// Ground Pound: a shockwave ring on the mat, dust all round, a hard shake
+function groundShock(at) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc890').multiplyScalar(10), transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(at.x, 0.03, at.z);
+  m.scale.setScalar(0.1);
+  stage.scene.add(m);
+  fight.rings.push({ m: m, t: 0, maxR: 1.9 });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    puff(new THREE.Vector3(at.x + Math.cos(a) * 0.6, 0.1, at.z + Math.sin(a) * 0.6), 1.5, false);
+  }
+  stage.cam.shake = Math.max(stage.cam.shake, 0.85);
+  fight.hitStop = Math.max(fight.hitStop, 0.08);
+}
+
 // an expanding ring on the mat (EMP pulse, parry flash)
 function ringPulse(at, colour, maxR) {
   if (!fight) return;
@@ -998,8 +1023,18 @@ function skillFx(node, f, dt) {
     node.heat.position.set(0, 1.2, 0.2);
     node.root.add(node.heat);
   }
-  const want = f.overdrive ? 9 + Math.sin(fight.t * 30) * 2 : f.parry ? 5 : 0;
-  node.heat.color.set(f.parry ? '#bfe0ff' : '#ff7a1a');
+  const charging = f.action === 'windup' && f.move === 'rocket';
+  const repairing = f.action === 'repair';
+  const want = charging ? 6 + 14 * (f.progress || 0) : f.overdrive ? 9 + Math.sin(fight.t * 30) * 2 :
+    (f.parry || f.counter) ? 5 : repairing ? 4 + Math.random() * 6 : 0;
+  node.heat.color.set(charging ? '#ffb347' : (f.parry || f.counter) ? '#bfe0ff' : repairing ? '#9fd8ff' : '#ff7a1a');
+  if (charging) {
+    node.fistWorld('R', vTmp);
+    node.root.worldToLocal(vTmp);
+    node.heat.position.copy(vTmp);
+  } else {
+    node.heat.position.set(0, 1.2, 0.2);
+  }
   node.heat.intensity += (want - node.heat.intensity) * Math.min(1, dt * 10);
   node.fxT = (node.fxT || 0) - dt;
   if (node.fxT > 0) return;
@@ -1011,6 +1046,14 @@ function skillFx(node, f, dt) {
     const p = node.root.position.clone();
     p.y = 0.12;
     puff(p, 1.3, false);
+  } else if (charging) {
+    // the rocket fist spools up: exhaust sparks at the fist
+    node.fxT = 0.05;
+    smallSparks(node.fistWorld('R', new THREE.Vector3()), '#ffb020');
+  } else if (repairing) {
+    // welding sparks at the joints
+    node.fxT = 0.09;
+    smallSparks(node.jointWorld(['neck', 'shoulderL', 'shoulderR', 'hips'][(Math.random() * 4) | 0], new THREE.Vector3()), '#bfe6ff');
   }
 }
 
@@ -1204,11 +1247,8 @@ function updateCamera(st, dt, t) {
     fight.endT += dt;
     const W = fighterPos(st[result.winner], new THREE.Vector3());
     const a = fight.endT * 0.32 + (fight.endA || 0);
-    // inside the ropes and above the top rope, so no rope crosses the lens
-    const R = 2.5;
-    const px = clamp(W.x + Math.sin(a) * R, -RING_HALF + 0.3, RING_HALF - 0.3);
-    const pz = clamp(W.z + Math.cos(a) * R, -RING_HALF + 0.3, RING_HALF - 0.3);
-    target = { pos: new THREE.Vector3(px, 2.15, pz), look: W.clone().setY(1.15), fov: 46 };
+    target = { pos: new THREE.Vector3(clamp(W.x + Math.sin(a) * 3.3, -5.5, 5.5), 2.45, clamp(W.z + Math.cos(a) * 3.3, -5.5, 5.5)),
+      look: W.clone().setY(1.05), fov: 44 };
     k = 1 - Math.exp(-dt * 1.8);
   } else if (fight.cut && t < fight.cut.until) {
     target = fight.cut;
@@ -1254,6 +1294,24 @@ function updateCamera(st, dt, t) {
   cam.position.y += hand.y + (Math.random() - 0.5) * sh * 0.5;
   cam.lookAt(s.cam.look);
   cam.rotation.z += (Math.random() - 0.5) * sh * 0.05;
+  // ropes: the side the camera is behind fades out, so no rope ever crosses the fighters
+  const cp = cam.position;
+  s.ropeSides.forEach(function (sd) {
+    const outside = (cp.x * sd.nx + cp.z * sd.nz) > RING_HALF - 0.15 && cp.y < 4;
+    sd.k += ((outside ? 0 : 1) - sd.k) * Math.min(1, dt * 9);
+    const vis = sd.k > 0.03;
+    if (sd.group.visible !== vis) sd.group.visible = vis;
+    if (vis) sd.mats.forEach(function (m) { m.opacity = sd.k; });
+  });
+  s.cornerPosts.forEach(function (c) {
+    const near = Math.hypot(cp.x - c.x, cp.z - c.z) < 1.5 && (Math.abs(cp.x) > RING_HALF - 0.2 || Math.abs(cp.z) > RING_HALF - 0.2);
+    c.k += ((near ? 0 : 1) - c.k) * Math.min(1, dt * 9);
+    c.objs.forEach(function (o) {
+      o.visible = c.k > 0.03;
+      o.material.transparent = c.k < 0.99;
+      o.material.opacity = c.k;
+    });
+  });
   // remember the gameplay camera's floor directions for screen-relative controls
   const g = fight.cut || (result && result.winner) ? fight.basisShot : target;
   if (!fight.cut && !(result && result.winner)) fight.basisShot = target;
@@ -1348,7 +1406,7 @@ function poseOne(node, f, st, side, dt) {
   node.poseFight(f, {
     dt: dt, t: fight.t, moving: Math.hypot(fwd, sideMove), moveDir: fwd, moveSide: sideMove, reachNeed: reachNeed,
     groundSpeed: groundSpeed,
-    win: win, hurt: hurt, seed: side === 'red' ? 0 : 2, rush: f.action === 'rush',
+    win: win, hurt: hurt, seed: side === 'red' ? 0 : 2, rush: f.action === 'rush', kneel: f.action === 'repair',
     taunt: st.phase === 'count' && other.action === 'down' && f.action !== 'down',
     ko: !!(st.result && st.result.method === 'ko' && st.result.winner !== side)
   });
@@ -1409,7 +1467,20 @@ function onEvent(e, st) {
     const pl = Math.hypot(pdx, pdz) || 1;
     burst(at.clone(), dir, e.blocked, big, pdx / pl, pdz / pl);
     if (!e.blocked && e.damage >= 6) shards(at, pdx / pl, pdz / pl, e.damage >= 10 ? 5 : 2);
-    if (!e.blocked && e.damage >= 8 && def.addDent) def.addDent(at, e.damage >= 11 ? 0.2 : 0.14);
+    if (!e.blocked && e.damage >= 8 && def.addDent) {
+      def.addDent(at, e.damage >= 11 ? 0.2 : 0.14, e.move === 'uppercut' || e.move === 'hook' || e.move === 'backfist' ? 'head' : 'chest');
+    }
+    if (e.move === 'pound') {
+      // Ground Pound: the shockwave shakes a loose plate off
+      if (att.slam) att.slam();
+      groundShock(att.root.position);
+      if (!def.isBag && Math.random() < 0.6) throwPiece(def, pieceFor('jab', Math.random() < 0.5 ? 1 : -1), pdx / pl, pdz / pl, 0.8);
+    } else if (e.move === 'rocket' && !e.blocked) {
+      fight.hitStop = Math.max(fight.hitStop, 0.14);
+      stage.cam.shake = Math.max(stage.cam.shake, 0.9);
+      shards(at, pdx / pl, pdz / pl, 6);
+      if (!fight.cut) cutTo('impact', st, e.target);
+    }
     // the camera punches in with the power of the hit
     if (!e.blocked) fight.fovKick = Math.max(fight.fovKick, clamp(e.damage / 14, 0.15, 1));
     if (def.isBag) def.swingV += -dir * (e.move === 'uppercut' ? 2.6 : e.move === 'hook' ? 2 : 1.4);
@@ -1456,12 +1527,24 @@ function onEvent(e, st) {
   } else if (e.type === 'miss') {
     // a whiff: no text; the other robot slips away from it
     const target = fight[e.side === 'red' ? 'blue' : 'red'];
-    if (!target.isBag && !e.dodged) target.slipPulse = Math.random() < 0.5 ? 1 : -1;
+    if (!target.isBag && !e.dodged && e.move !== 'pound') target.slipPulse = Math.random() < 0.5 ? 1 : -1;
+    if (e.move === 'pound') {
+      const a2 = fight[e.side];
+      if (a2.slam) a2.slam();
+      groundShock(a2.root.position);
+    }
   } else if (e.type === 'skill') {
     const node = fight[e.side];
-    if (e.id === 'emp_shock') ringPulse(node.root.position, '#7fc8ff', 1.3);
-    else if (e.id === 'counter_parry') ringPulse(node.root.position, '#ffffff', 0.5);
-    else if (e.id === 'overdrive') { for (let k = 0; k < 4; k++) smallSparks(node.jointWorld(k % 2 ? 'shoulderL' : 'shoulderR', new THREE.Vector3()), '#ff7a1a'); }
+    if (e.id === 'emp_shock') { ringPulse(node.root.position, '#7fc8ff', 1.3); if (node.playOnce) node.playOnce('emp_stun'); }
+    else if (e.id === 'counter_parry') { ringPulse(node.root.position, '#ffffff', 0.5); if (node.playOnce) node.playOnce('counter_parry'); }
+    else if (e.id === 'overdrive') {
+      for (let k = 0; k < 4; k++) smallSparks(node.jointWorld(k % 2 ? 'shoulderL' : 'shoulderR', new THREE.Vector3()), '#ff7a1a');
+      if (node.playOnce) node.playOnce('overdrive_powerup');
+    }
+  } else if (e.type === 'repaired') {
+    const node = fight[e.side];
+    if (node.refitOne) node.refitOne();
+    ringPulse(node.root.position, '#9fe8b0', 0.7);
   } else if (e.type === 'stun') {
     const t = fight[e.target];
     if (!t.isBag) {
