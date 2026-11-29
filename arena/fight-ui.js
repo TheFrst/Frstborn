@@ -223,11 +223,9 @@
     const knob = document.createElement('div');
     knob.className = 'joy-knob';
     joy.appendChild(knob);
-    // minimum sizing so it works before the Designer's styles land
-    joy.style.cssText = 'position:relative;width:132px;height:132px;border-radius:50%;touch-action:none;' +
-      'background:rgba(255,255,255,0.06);border:2px solid rgba(255,255,255,0.18);flex:none;';
-    knob.style.cssText = 'position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;' +
-      'border-radius:50%;background:rgba(255,255,255,0.22);border:2px solid rgba(255,255,255,0.4);pointer-events:none;';
+    // the look lives in arena.css (.joy / .joy-knob); only what the stick needs to work is set here
+    joy.style.cssText = 'position:relative;touch-action:none;';
+    knob.style.cssText = 'position:absolute;pointer-events:none;';
     pad.appendChild(joy);
     ui.joy = joy;
     ui.joyKnob = knob;
