@@ -1540,3 +1540,40 @@ a {
 
 /* Visit counter note (Cloudflare, no cookies) */
 .privacy-note { margin: 16px 16px 8px; font-size: 12px; line-height: 1.4; opacity: .75; text-align: center; }
+
+/* 3D ring (stage3d.js): the canvas fills the ring box; the SVG ring hides while it's on. */
+.ring3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.ring-wrap.is-3d .ring {
+  visibility: hidden;
+}
+
+.pop3d {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 26px;
+  color: #ffd75e;
+  text-shadow: 0 2px 0 #1b1f2a, 0 0 6px #1b1f2a, 2px 0 0 #1b1f2a, -2px 0 0 #1b1f2a;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.pop3d-block {
+  color: #9fdcff;
+  font-size: 20px;
+}
+
+.pop3d-miss {
+  color: #f2f2f5;
+  font-size: 18px;
+}

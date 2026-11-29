@@ -1,0 +1,28 @@
+/* 3D showroom (viewer3d.js). The canvas takes the drawn robot's place and size (it has the same .robot-view class). */
+.robot-view-3d {
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(ellipse at 50% 85%, rgba(46, 230, 197, 0.12), transparent 60%);
+  border-radius: 12px;
+}
+
+.robot-view-3d:active {
+  cursor: grabbing;
+}
+
+.robot-view-3d:focus-visible {
+  outline: 3px solid #2ee6c5;
+  outline-offset: 2px;
+}
+
+.view-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+/* the drawn robot steps aside while the 3D one is shown */
+.robot-view[hidden] {
+  display: none !important;
+}

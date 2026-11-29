@@ -632,8 +632,8 @@
     const dir = e.side === 'red' ? 1 : -1;
     const x = att.x + dir * (BODY_HALF + 14);
     const y = GROUND_Y - HIT_HEIGHT[e.move];
-    sparks(x, y, dir, e.blocked, e.move === 'uppercut');
-    popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
+    if (!run.s3) sparks(x, y, dir, e.blocked, e.move === 'uppercut');
+    if (!run.s3) popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
     node.recoil = e.blocked ? 0.35 : 1;
     if (node.bag) node.swingV += dir * (e.move === 'uppercut' ? 0.026 : e.move === 'hook' ? 0.02 : 0.014);
     sound.play(e.blocked ? 'block' : 'thud');
@@ -654,6 +654,7 @@
 
   function handleEvents(events, st) {
     events.forEach(function (e) {
+      if (run.s3) arena.stage3d.onEvent(e, st);
       switch (e.type) {
         case 'roundStart':
           showCount(0);
@@ -667,7 +668,7 @@
           onHit(e, st);
           break;
         case 'miss':
-          popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
+          if (!run.s3) popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
           sound.play('whoosh');
           break;
         case 'knockdown':
@@ -986,10 +987,14 @@
       }
     }
     const st = run.engine.state();
-    updateCamera(st, dt);
-    poseRobot(run.nodes.red, st.red, now, run.paused ? 0 : dt);
-    poseRobot(run.nodes.blue, st.blue, now, run.paused ? 0 : dt);
-    updateEffects(run.paused ? 0 : dt);
+    if (run.s3) {
+      arena.stage3d.render(st, dt, run.paused);
+    } else {
+      updateCamera(st, dt);
+      poseRobot(run.nodes.red, st.red, now, run.paused ? 0 : dt);
+      poseRobot(run.nodes.blue, st.blue, now, run.paused ? 0 : dt);
+      updateEffects(run.paused ? 0 : dt);
+    }
     updateHud(st, now);
     if (run.endAt && now >= run.endAt) {
       finish(run.engine.result());
@@ -1052,6 +1057,9 @@
       blue: makeRobot(run.layers.robots, 'blue', opts.blue)
     };
     measure();
+    // 3D ring when it's ready (three.js + the robot model); otherwise the drawn SVG ring.
+    run.s3 = false;
+    try { run.s3 = !!(arena.stage3d && arena.stage3d.start(ui.ringWrap, opts)); } catch (err) { run.s3 = false; }
     handleEvents(engine.step({}), engine.state());
     run.raf = requestAnimationFrame(frame);
   }
@@ -1060,6 +1068,7 @@
     if (!run) return;
     cancelAnimationFrame(run.raf);
     releaseAll();
+    if (run.s3 && arena.stage3d) arena.stage3d.stop();
     run = null;
     if (ui.root) {
       ui.root.hidden = true;

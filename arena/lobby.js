@@ -354,12 +354,25 @@
     };
   }
 
+  // Auto Battle: your robot on autopilot (computer level 3) against your Quick Fight pick. Not on your record.
+  function autoConfig() {
+    const opp = currentOpponent();
+    if (!opp) return null;
+    const f = opp.fighter;
+    const me = playerEntry();
+    return {
+      mode: 'auto',
+      red: { design: me.design, stats: me.stats, control: 'ai:3', name: me.name, tag: 'AUTO' },
+      blue: { design: f.design, stats: f.stats, control: 'ai:' + state.quick.level, name: f.design.name, tag: 'CPU ' + state.quick.level }
+    };
+  }
+
   function launch(cfg) {
     state.lastFight = cfg;
     arena.fightUI.start({
       mode: cfg.mode, seed: newSeed(), red: cfg.red, blue: cfg.blue,
       onEnd: function (result, finalState) { onFightEnd(cfg, result, finalState); },
-      onLeave: function () { go(cfg.mode === 'practice' ? 'classic' : 'quick'); }
+      onLeave: function () { go(cfg.mode === 'quick' ? 'quick' : 'classic'); }
     });
   }
 
@@ -511,6 +524,10 @@
       renderLobby();
     });
     $('btn-practice').addEventListener('click', function () { launch(practiceConfig()); });
+    $('btn-auto').addEventListener('click', function () {
+      const cfg = autoConfig();
+      if (cfg) launch(cfg);
+    });
     $('quick-go').addEventListener('click', function () {
       if (renderWeighIn()) show('weighin');
     });
@@ -520,7 +537,8 @@
     });
     $('results-rematch').addEventListener('click', function () {
       if (!state.lastFight) return;
-      launch(state.lastFight.mode === 'quick' ? (quickConfig() || state.lastFight) : practiceConfig());
+      const m = state.lastFight.mode;
+      launch(m === 'quick' ? (quickConfig() || state.lastFight) : m === 'auto' ? (autoConfig() || state.lastFight) : practiceConfig());
     });
     $('code-copy').addEventListener('click', copyCode);
     $('code-load').addEventListener('click', loadCode);

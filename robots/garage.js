@@ -271,7 +271,12 @@
     renderStats(result);
     renderCheck(result);
     if (refreshPanel) refreshPanel(result);
+    // Tell the 3D showroom (viewer3d.js) that the design changed.
+    try { window.dispatchEvent(new CustomEvent('sf:design')); } catch (err) { /* old browser: no 3D anyway */ }
   }
+
+  // The 3D showroom reads the current design through this (a copy, never the live object).
+  SF.garageDesign = function () { return design ? cloneDesign(design) : null; };
 
   function renderIdentity(result) {
     ui.name.textContent = design.name;
