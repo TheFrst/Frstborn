@@ -20,3 +20,6 @@ exclude:
   - "*.mac-backup"
   - ".env"
   - ".env.*"
+  - "previews/"
+  - "assets/3d/test-robot*"
+  - "assets/3d/v5/"

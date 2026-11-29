@@ -8,3 +8,10 @@ media/
 
 # Playwright test output (screenshots, logs)
 .playwright-mcp/
+
+# VP check 2026-11-29: source models, test robots and previews stay on the PC
+*.blend
+*.blend1
+assets/3d/v5/
+assets/3d/test-robot*
+previews/
