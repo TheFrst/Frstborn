@@ -30,6 +30,7 @@ const MAX_SPARKS = 180;
 const BRAND_VIOLET = '#7c4dff';
 
 function wx(px) { return (px - 500) * PX; }
+function lerp0(a, b, t) { return a + (b - a) * t; }
 function wz(px) { return (px - 500) * PX; }
 // engine yaw (0 = +x, turning toward +z) -> three.js rotation.y for a model that faces +Z
 function rotY(yaw) { return Math.PI / 2 - yaw; }
@@ -935,6 +936,7 @@ function cutTo(kind, st, side) {
   fight.cut = shot;
   stage.cam.pos.copy(shot.pos);                      // a cut is instant
   stage.cam.look.copy(shot.look);
+  if (stage.cam.vel) { stage.cam.vel.set(0, 0, 0); stage.cam.lookVel.set(0, 0, 0); }
   stage.camera.fov = shot.fov;
   stage.camera.updateProjectionMatrix();
 }
@@ -956,11 +958,32 @@ function updateCamera(st, dt, t) {
     target = fight.cut;
     k = 1 - Math.exp(-dt * 0.8);                       // a cut drifts a little while it holds
   } else {
+    const wasCut = !!fight.cut;
     fight.cut = null;
     target = gameplayShot(st, dt);
+    if (wasCut) {
+      // cut back to the gameplay camera (instant, like a broadcast switch)
+      s.cam.pos.copy(target.pos);
+      s.cam.look.copy(target.look);
+      if (s.cam.vel) { s.cam.vel.set(0, 0, 0); s.cam.lookVel.set(0, 0, 0); }
+    }
   }
-  s.cam.pos.lerp(target.pos, k);
-  s.cam.look.lerp(target.look, 1 - Math.exp(-dt * 5));
+  // spring-damped follow: a little inertia and lag on fast moves, never a jerk
+  if (!s.cam.vel) { s.cam.vel = new THREE.Vector3(); s.cam.lookVel = new THREE.Vector3(); }
+  const cut = !!(fight.cut && t < fight.cut.until);
+  const kS = cut ? 3 : (result && result.winner ? 4 : 16);
+  const cS = 2 * Math.sqrt(kS) * 0.92;
+  const kL = cut ? 6 : 30;
+  const cL = 2 * Math.sqrt(kL);
+  const sub = Math.max(1, Math.ceil(dt / 0.01));
+  const h = dt / sub;
+  for (let i = 0; i < sub; i++) {
+    s.cam.vel.addScaledVector(camTmp.a.copy(target.pos).sub(s.cam.pos), kS * h).addScaledVector(s.cam.vel, -cS * h);
+    s.cam.pos.addScaledVector(s.cam.vel, h);
+    s.cam.lookVel.addScaledVector(camTmp.b.copy(target.look).sub(s.cam.look), kL * h).addScaledVector(s.cam.lookVel, -cL * h);
+    s.cam.look.addScaledVector(s.cam.lookVel, h);
+  }
+  void k;
   if (Math.abs(cam.fov - target.fov) > 0.05) {
     cam.fov += (target.fov - cam.fov) * (1 - Math.exp(-dt * 4));
     cam.updateProjectionMatrix();
@@ -1034,12 +1057,21 @@ function poseOne(node, f, st, side, dt) {
   const yaw = f.yaw === undefined ? (side === 'red' ? 0 : Math.PI) : f.yaw;
   let fwd = 0;
   let sideMove = 0;
+  let groundSpeed = 0;
   if (last && dt > 0) {
-    const dx = (f.x - last.x) / (dt * 160);
-    const dz = ((f.z || 500) - last.z) / (dt * 160);
+    const vx = (f.x - last.x) / dt;            // px per second
+    const vz = ((f.z || 500) - last.z) / dt;
+    // smooth the measured speed a little (frame times wobble)
+    node.vx = lerp0(node.vx || 0, vx, 0.35);
+    node.vz = lerp0(node.vz || 0, vz, 0.35);
+    const dx = node.vx / 160;
+    const dz = node.vz / 160;
     fwd = clamp(dx * Math.cos(yaw) + dz * Math.sin(yaw), -1, 1);
     sideMove = clamp(-dx * Math.sin(yaw) + dz * Math.cos(yaw), -1, 1);
+    groundSpeed = Math.hypot(node.vx, node.vz) * PX;
   }
+  // a shove from a hit is not walking: don't play steps for it
+  if (f.action === 'stagger' || node.recoil > 0.5) { fwd *= 0.3; sideMove *= 0.3; }
   const other = st[side === 'red' ? 'blue' : 'red'];
   const centers = Math.hypot(other.x - f.x, (other.z || 500) - (f.z || 500)) * PX;
   let reachNeed = 0;
@@ -1049,6 +1081,7 @@ function poseOne(node, f, st, side, dt) {
   const win = !!(st.result && st.result.winner === side);
   node.poseFight(f, {
     dt: dt, t: fight.t, moving: Math.hypot(fwd, sideMove), moveDir: fwd, moveSide: sideMove, reachNeed: reachNeed,
+    groundSpeed: groundSpeed,
     win: win, hurt: hurt, seed: side === 'red' ? 0 : 2,
     ko: !!(st.result && st.result.method === 'ko' && st.result.winner !== side)
   });
@@ -1095,6 +1128,21 @@ function onEvent(e, st) {
       // recoil scales with the hit's real damage
       def.recoil = e.blocked ? 0.22 : clamp(e.damage / 13, 0.3, 1);
       def.hitPulse = (def.hitPulse || 0) + 1;
+      const A = st[e.side];
+      const D = st[e.target];
+      let hx = (D.x - A.x);
+      let hz = ((D.z || 500) - (A.z || 500));
+      const hl = Math.hypot(hx, hz) || 1;
+      hx /= hl; hz /= hl;
+      // a hook comes in from the side of the punching hand
+      if (e.move === 'hook') {
+        const hand = att._hand ? att._hand('hook', st[e.side].punchId) : 'L';
+        const sgn = hand === 'L' ? 1 : -1;
+        const sx = -hz * sgn;
+        const sz = hx * sgn;
+        hx = hx * 0.5 + sx * 0.85; hz = hz * 0.5 + sz * 0.85;
+      }
+      def.hitImpulse(hx, hz, e.blocked ? 0.25 : clamp(e.damage / 11, 0.35, 1.4), false);
     }
     stage.cam.shake = Math.max(stage.cam.shake, e.blocked ? 0.15 : clamp(e.damage / 18, 0.25, 0.8));
     // hit-stop scaled to the punch
@@ -1116,6 +1164,14 @@ function onEvent(e, st) {
     fight.hitStop = 0.25;
     fight.excite = 1;
   } else if (e.type === 'ko') {
+    const loser = fight[e.side];
+    if (loser && loser.hitImpulse) {
+      const w = fight[e.side === 'red' ? 'blue' : 'red'];
+      const dx = loser.root.position.x - w.root.position.x;
+      const dz = loser.root.position.z - w.root.position.z;
+      const l = Math.hypot(dx, dz) || 1;
+      loser.hitImpulse(dx / l, dz / l, 1.5, true);
+    }
     stage.cam.shake = 1.1;
     fight.hitStop = 0.5;
     fight.excite = 1;

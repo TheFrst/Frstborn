@@ -97,7 +97,7 @@
     const f = {
       side: side, facing: side === 'red' ? 1 : -1, control: control, stats: stats,
       max10: max10, hp10: max10, energy: MAX_ENERGY, x: START_X[side], z: START_Z, yaw: side === 'red' ? 0 : Math.PI,
-      mx: 0, mz: 0, onRopes: false,
+      mx: 0, mz: 0, onRopes: false, kbx: 0, kbz: 0,
       action: 'idle', move: null, timer: 0, duration: 0, blocking: false, dir: 0,
       buffer: null, bufferLeft: 0, combo: 0, lastHitTick: -1e9,
       knockdowns: 0, kdCaused: 0, damage10: 0, thrown: 0, landed: 0, punchId: 0, brain: null
@@ -158,6 +158,8 @@
       f.dir = 0;
       f.mx = 0;
       f.mz = 0;
+      f.kbx = 0;
+      f.kbz = 0;
       f.buffer = null;
       f.bufferLeft = 0;
       f.combo = 0;
@@ -267,6 +269,13 @@
       if (def.control === 'dummy' && def.hp10 <= 0) def.hp10 = def.max10;   // the practice bag never falls
       def.combo = 0;
       def.lastHitTick = -1e9;
+      // a clean hit shoves the robot back along the line of the punch (px per second, fades fast)
+      if (!blocked && def.control !== 'dummy') {
+        const d = Math.hypot(def.x - att.x, def.z - att.z) || 1;
+        const push = 16 * dmg10 / 10 * (move === 'uppercut' ? 1.3 : move === 'hook' ? 1.1 : 0.7);
+        def.kbx += (def.x - att.x) / d * push;
+        def.kbz += (def.z - att.z) / d * push;
+      }
       const stagger = !blocked && move === 'uppercut';
       if (stagger) {
         setAction(def, 'stagger', STAGGER_TICKS);
@@ -365,6 +374,13 @@
     }
 
     function moveFighter(f) {
+      if (f.kbx || f.kbz) {
+        f.x += f.kbx / TICKS_PER_S;
+        f.z += f.kbz / TICKS_PER_S;
+        f.kbx *= 0.86;
+        f.kbz *= 0.86;
+        if (Math.abs(f.kbx) + Math.abs(f.kbz) < 2) { f.kbx = 0; f.kbz = 0; }
+      }
       const fx = Math.cos(f.yaw);
       const fz = Math.sin(f.yaw);
       if (f.action === 'idle' && !f.blocking && (f.mx || f.mz)) {
