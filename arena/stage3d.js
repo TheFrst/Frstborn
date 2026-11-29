@@ -882,10 +882,66 @@ function throwPiece(node, name, dirX, dirZ, power) {
   if (arena.sound) arena.sound.play('clatter');
 }
 
+let shardGeo = null;
+let shardMat = null;
+function shards(at, dx, dz, count) {
+  if (!fight) return;
+  if (!shardGeo) {
+    shardGeo = new THREE.TetrahedronGeometry(0.035);
+    shardMat = new THREE.MeshStandardMaterial({ color: '#8a8f98', metalness: 1, roughness: 0.4 });
+  }
+  for (let i = 0; i < count && fight.debris.length < MAX_DEBRIS + 14; i++) {
+    const m = new THREE.Mesh(shardGeo, shardMat);
+    m.scale.set(0.6 + Math.random() * 1.2, 0.4 + Math.random(), 0.6 + Math.random() * 1.2);
+    const g = new THREE.Group();
+    g.add(m);
+    g.position.copy(at);
+    stage.scene.add(g);
+    const sp = 2 + Math.random() * 2.5;
+    fight.debris.push({
+      o: g, life: 0, shard: true,
+      v: new THREE.Vector3(dx * sp + (Math.random() - 0.5) * 1.6, 1 + Math.random() * 2.2, dz * sp + (Math.random() - 0.5) * 1.6),
+      w: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30),
+      rest: false
+    });
+  }
+}
+
+// an expanding ring on the mat (EMP pulse, parry flash)
+function ringPulse(at, colour, maxR) {
+  if (!fight) return;
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(12), transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(at.x, 0.9, at.z);
+  m.scale.setScalar(0.1);
+  stage.scene.add(m);
+  fight.rings.push({ m: m, t: 0, maxR: maxR || 1.2 });
+}
+
+function updateRings(dt) {
+  fight.rings = fight.rings.filter(function (r) {
+    r.t += dt;
+    const k = r.t / 0.45;
+    if (k >= 1) { stage.scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); return false; }
+    r.m.scale.setScalar(0.1 + r.maxR * k);
+    r.m.material.opacity = 1 - k;
+    return true;
+  });
+}
+
 const qTmp = new THREE.Quaternion();
 const vTmp = new THREE.Vector3();
 function updateDebris(dt) {
   const lim = RING_HALF + 0.2;
+  // chips are swept away after a few seconds, so the mat doesn't fill up
+  fight.debris = fight.debris.filter(function (d) {
+    if (!d.shard) return true;
+    d.age = (d.age || 0) + dt;
+    if (d.age < 4) return true;
+    stage.scene.remove(d.o);
+    return false;
+  });
   fight.debris.forEach(function (d) {
     if (d.rest) return;
     d.life += dt;
@@ -935,7 +991,30 @@ function wear(node, f, dt) {
   }
 }
 
-function smallSparks(at) {
+function skillFx(node, f, dt) {
+  if (node.isBag) return;
+  if (!node.heat) {
+    node.heat = new THREE.PointLight('#ff7a1a', 0, 2.6, 2);
+    node.heat.position.set(0, 1.2, 0.2);
+    node.root.add(node.heat);
+  }
+  const want = f.overdrive ? 9 + Math.sin(fight.t * 30) * 2 : f.parry ? 5 : 0;
+  node.heat.color.set(f.parry ? '#bfe0ff' : '#ff7a1a');
+  node.heat.intensity += (want - node.heat.intensity) * Math.min(1, dt * 10);
+  node.fxT = (node.fxT || 0) - dt;
+  if (node.fxT > 0) return;
+  if (f.overdrive) {
+    node.fxT = 0.12;
+    smallSparks(node.jointWorld(Math.random() < 0.5 ? 'shoulderL' : 'shoulderR', new THREE.Vector3()), '#ffb020');
+  } else if (f.action === 'rush') {
+    node.fxT = 0.04;
+    const p = node.root.position.clone();
+    p.y = 0.12;
+    puff(p, 1.3, false);
+  }
+}
+
+function smallSparks(at, colour) {
   const s = stage;
   let made = 0;
   for (let i = 0; i < s.sparks.length && made < 6; i++) {
@@ -944,16 +1023,17 @@ function smallSparks(at) {
     p.p.copy(at);
     p.v.set((Math.random() - 0.5) * 2.5, 0.5 + Math.random() * 2, (Math.random() - 0.5) * 2.5);
     p.max = p.life = 0.15 + Math.random() * 0.25;
-    p.c.set(Math.random() < 0.5 ? '#9fd8ff' : '#ffe08a').multiplyScalar(9);
+    p.c.set(colour || (Math.random() < 0.5 ? '#9fd8ff' : '#ffe08a')).multiplyScalar(12);
     made++;
   }
 }
 
 /* ---------- effects ---------- */
 
-function burst(at, dir, blocked, big) {
+function burst(at, dir, blocked, big, dx, dz) {
   const s = stage;
-  const n = blocked ? 12 : big ? 40 : 22;
+  const aimed = dx !== undefined;
+  const n = blocked ? 12 : big ? 44 : 22;
   const cols = blocked ? ['#e6ecff', '#c9bcff', '#a586ff'] : ['#ffe08a', '#ffb020', '#ff7a1a', '#fff6d0'];
   let made = 0;
   for (let i = 0; i < s.sparks.length && made < n; i++) {
@@ -961,7 +1041,13 @@ function burst(at, dir, blocked, big) {
     if (p.life > 0) continue;
     p.p.copy(at);
     const sp = (blocked ? 2 : 3.5) + Math.random() * (big ? 5 : 3);
-    p.v.set(dir * (0.4 + Math.random()) * sp * 0.6, (Math.random() - 0.2) * sp * 0.7, (Math.random() - 0.5) * sp * 0.8);
+    if (aimed) {
+      // a cone along the direction of the punch
+      const f = (0.5 + Math.random()) * sp * 0.75;
+      p.v.set(dx * f + (Math.random() - 0.5) * sp * 0.45, (Math.random() - 0.15) * sp * 0.6, dz * f + (Math.random() - 0.5) * sp * 0.45);
+    } else {
+      p.v.set(dir * (0.4 + Math.random()) * sp * 0.6, (Math.random() - 0.2) * sp * 0.7, (Math.random() - 0.5) * sp * 0.8);
+    }
     p.max = p.life = 0.18 + Math.random() * 0.32;
     p.c.set(cols[made % cols.length]).multiplyScalar(14);
     made++;
@@ -1021,31 +1107,6 @@ function updateHall(dt, t, excitement) {
 
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
-
-function popup(text, worldPos, kind) {
-  if (!fight) return;
-  const el = document.createElement('span');
-  el.className = 'pop3d' + (kind ? ' pop3d-' + kind : '');
-  el.textContent = text;
-  fight.wrap.appendChild(el);
-  fight.popups.push({ el: el, pos: worldPos.clone(), life: 0.9, max: 0.9 });
-}
-
-function updatePopups(dt) {
-  const w = fight.size.w;
-  const h = fight.size.h;
-  fight.popups = fight.popups.filter(function (p) {
-    p.life -= dt;
-    if (p.life <= 0) { p.el.remove(); return false; }
-    p.pos.y += dt * 0.6;
-    tmpV.copy(p.pos).project(stage.camera);
-    const x = (tmpV.x * 0.5 + 0.5) * w;
-    const y = (-tmpV.y * 0.5 + 0.5) * h;
-    p.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-50%)';
-    p.el.style.opacity = String(Math.min(1, p.life / 0.3));
-    return true;
-  });
-}
 
 /* ---------- camera ---------- */
 
@@ -1179,8 +1240,10 @@ function updateCamera(st, dt, t) {
     s.cam.look.addScaledVector(s.cam.lookVel, h);
   }
   void k;
-  if (Math.abs(cam.fov - target.fov) > 0.05) {
-    cam.fov += (target.fov - cam.fov) * (1 - Math.exp(-dt * 4));
+  fight.fovKick = Math.max(0, fight.fovKick - dt * 3.2);
+  const wantFov = target.fov - 7 * fight.fovKick;
+  if (Math.abs(cam.fov - wantFov) > 0.05) {
+    cam.fov += (wantFov - cam.fov) * (1 - Math.exp(-dt * (fight.fovKick > 0.05 ? 18 : 4)));
     cam.updateProjectionMatrix();
   }
   s.cam.shake = Math.max(0, s.cam.shake - dt * 1.6);
@@ -1218,7 +1281,8 @@ function start(wrap, opts) {
   stop();
   fight = {
     wrap: wrap, opts: opts, popups: [], size: { w: 1, h: 1 }, t: 0, endT: 0, lastX: {}, hitStop: 0, excite: 0,
-    me: opts.playerSide || null, cut: null, basis: null, basisShot: null, endA: Math.random() * 6.28, debris: [],
+    me: opts.playerSide || null, cut: null, basis: null, basisShot: null, endA: Math.random() * 6.28, debris: [], rings: [],
+    fovKick: 0,
     red: makeFighter(opts.red, 'red'),
     blue: makeFighter(opts.blue, 'blue')
   };
@@ -1284,7 +1348,8 @@ function poseOne(node, f, st, side, dt) {
   node.poseFight(f, {
     dt: dt, t: fight.t, moving: Math.hypot(fwd, sideMove), moveDir: fwd, moveSide: sideMove, reachNeed: reachNeed,
     groundSpeed: groundSpeed,
-    win: win, hurt: hurt, seed: side === 'red' ? 0 : 2,
+    win: win, hurt: hurt, seed: side === 'red' ? 0 : 2, rush: f.action === 'rush',
+    taunt: st.phase === 'count' && other.action === 'down' && f.action !== 'down',
     ko: !!(st.result && st.result.method === 'ko' && st.result.winner !== side)
   });
   // eyes: flicker when badly hurt, dim when down, dark after a KO
@@ -1317,11 +1382,13 @@ function render(st, dt, paused) {
   wear(fight.red, st.red, d);
   wear(fight.blue, st.blue, d);
   updateDebris(d);
+  updateRings(d);
   updateSmoke(d);
+  skillFx(fight.red, st.red, d);
+  skillFx(fight.blue, st.blue, d);
   updateCamera(st, d, fight.t);
   updateSparks(d);
   updateHall(d, fight.t, fight.excite);
-  updatePopups(d);
   if (QUALITY[stage.quality].post) stage.composer.render(d);
   else stage.renderer.render(stage.scene, stage.camera);
   if (!paused) watchSpeed(dt / 1000);
@@ -1337,7 +1404,14 @@ function onEvent(e, st) {
     let at;
     if (att.isBag) at = tmpV.set(wx(st[e.side].x) + dir * 0.4, 1.4, wz(st[e.side].z || 500));
     else at = att.fistWorld(att._hand(e.move, st[e.side].punchId), tmpV);
-    burst(at.clone(), dir, e.blocked, big);
+    const pdx = st[e.target].x - st[e.side].x;
+    const pdz = (st[e.target].z || 500) - (st[e.side].z || 500);
+    const pl = Math.hypot(pdx, pdz) || 1;
+    burst(at.clone(), dir, e.blocked, big, pdx / pl, pdz / pl);
+    if (!e.blocked && e.damage >= 6) shards(at, pdx / pl, pdz / pl, e.damage >= 10 ? 5 : 2);
+    if (!e.blocked && e.damage >= 8 && def.addDent) def.addDent(at, e.damage >= 11 ? 0.2 : 0.14);
+    // the camera punches in with the power of the hit
+    if (!e.blocked) fight.fovKick = Math.max(fight.fovKick, clamp(e.damage / 14, 0.15, 1));
     if (def.isBag) def.swingV += -dir * (e.move === 'uppercut' ? 2.6 : e.move === 'hook' ? 2 : 1.4);
     else {
       // recoil scales with the hit's real damage
@@ -1372,21 +1446,47 @@ function onEvent(e, st) {
     if (e.finisher) {
       // the finisher: slow motion, a white flash and the close-up, every time
       fight.slow = 0.9;
-      fight.flash = 1;
+      fight.flash = 0.7;                                     // the only full-screen flash besides the KO
       stage.cam.shake = 1;
       cutTo('impact', st, e.target);
     } else if (!e.blocked && (e.move === 'uppercut' || e.damage >= 9 || e.combo >= 2) && !fight.cut && Math.random() < 0.7) {
       cutTo('impact', st, e.target);
     }
-    if (!e.blocked && !e.finisher && (e.move === 'uppercut' || e.damage >= 10)) fight.flash = Math.max(fight.flash || 0, 0.35);
     fight.excite = Math.min(1, fight.excite + (e.blocked ? 0.05 : big ? 0.35 : 0.12));
-    const head = def.isBag ? tmpV2.set(wx(st[e.target].x), 2.1, wz(st[e.target].z || 500)) : def.headWorld(tmpV2);
-    popup((e.blocked ? 'Block ' : '') + (Math.round(e.damage * 10) / 10).toFixed(1), head.add(new THREE.Vector3(0, 0.35, 0)), e.blocked ? 'block' : 'hit');
   } else if (e.type === 'miss') {
+    // a whiff: no text; the other robot slips away from it
     const target = fight[e.side === 'red' ? 'blue' : 'red'];
-    const tf = st[e.side === 'red' ? 'blue' : 'red'];
-    const pos = target.isBag ? tmpV2.set(wx(tf.x), 2.1, wz(tf.z || 500)) : target.headWorld(tmpV2);
-    popup(e.dodged ? 'Dodged!' : 'Miss', pos.add(new THREE.Vector3(0, 0.35, 0)), 'miss');
+    if (!target.isBag && !e.dodged) target.slipPulse = Math.random() < 0.5 ? 1 : -1;
+  } else if (e.type === 'skill') {
+    const node = fight[e.side];
+    if (e.id === 'emp_shock') ringPulse(node.root.position, '#7fc8ff', 1.3);
+    else if (e.id === 'counter_parry') ringPulse(node.root.position, '#ffffff', 0.5);
+    else if (e.id === 'overdrive') { for (let k = 0; k < 4; k++) smallSparks(node.jointWorld(k % 2 ? 'shoulderL' : 'shoulderR', new THREE.Vector3()), '#ff7a1a'); }
+  } else if (e.type === 'stun') {
+    const t = fight[e.target];
+    if (!t.isBag) {
+      for (let k = 0; k < 5; k++) smallSparks(t.jointWorld(['neck', 'shoulderL', 'shoulderR', 'hips'][k % 4], new THREE.Vector3()), '#9fd8ff');
+      t.hitImpulse(0, 0, 0.5, false);
+    }
+    stage.cam.shake = Math.max(stage.cam.shake, 0.4);
+  } else if (e.type === 'parry') {
+    const d = fight[e.side];
+    const at = d.isBag ? d.root.position.clone().setY(1.3) : d.fistWorld('L', new THREE.Vector3());
+    burst(at, 1, true, true);
+    ringPulse(d.root.position, '#ffffff', 0.9);
+    fight.hitStop = Math.max(fight.hitStop, 0.1);
+    fight.fovKick = Math.max(fight.fovKick, 0.5);
+  } else if (e.type === 'breaker') {
+    const d = fight[e.side];
+    ringPulse(d.root.position, '#a586ff', 1.1);
+    stage.cam.shake = Math.max(stage.cam.shake, 0.5);
+    const t = fight[e.target];
+    if (t.hitImpulse) {
+      const dx = t.root.position.x - d.root.position.x;
+      const dz = t.root.position.z - d.root.position.z;
+      const l = Math.hypot(dx, dz) || 1;
+      t.hitImpulse(dx / l, dz / l, 0.9, false);
+    }
   } else if (e.type === 'knockdown') {
     cutTo('knockdown', st, e.side);
     stage.cam.shake = 1;
@@ -1420,7 +1520,6 @@ function onEvent(e, st) {
 function stop() {
   if (!fight) return;
   window.removeEventListener('resize', measure);
-  fight.popups.forEach(function (p) { p.el.remove(); });
   ['red', 'blue'].forEach(function (side) {
     const n = fight[side];
     if (n.dispose) n.dispose();
@@ -1430,10 +1529,11 @@ function stop() {
   fight.wrap.classList.remove('is-3d');
   stage.sparks.forEach(function (p) { p.life = 0; });
   stage.smoke.forEach(function (p) { p.life = 0; p.s.visible = false; });
+  fight.rings.forEach(function (r) { stage.scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); });
   fight.debris.forEach(function (d) {
     if (d.o.parent) d.o.parent.remove(d.o);
     d.o.traverse(function (m) {
-      if (m.geometry && m.geometry !== chunkGeo) m.geometry.dispose();
+      if (m.geometry && m.geometry !== chunkGeo && m.geometry !== shardGeo) m.geometry.dispose();
       if (m.material && m.material.isMeshPhysicalMaterial && !m.material.name) m.material.dispose();
     });
   });

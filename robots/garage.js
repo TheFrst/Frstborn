@@ -86,10 +86,22 @@
       paint: { main: '#ff7a1a', glow: '#2ee6c5' },
       // look: trim colour, wear level, and per-part colour overrides for the 3D kit (looks only, no stats)
       look: { trim: '#9aa3ad', wear: 1, parts: {} },
+      skills: ['overdrive', 'charge_rush'],
       decals: ['number', 'bolt'],
       specs: {},
       submission: null
     };
+  }
+
+  // up to two different, unlocked skills from the catalogue
+  function cleanSkills(raw) {
+    const out = [];
+    if (!Array.isArray(raw)) return null;
+    raw.slice(0, 2).forEach(function (id) {
+      const sk = (P.skills || []).find(function (k) { return k.id === id; });
+      if (sk && !sk.locked && out.indexOf(id) === -1) out.push(id);
+    });
+    return out;
   }
 
   const LOOK_SLOTS = ['head', 'body', 'arms', 'legs'];
@@ -158,6 +170,8 @@
       if (findColour(P.glows, raw.paint.glow)) d.paint.glow = raw.paint.glow;
     }
     cleanLook(raw.look, d);
+    const skills = cleanSkills(raw.skills);
+    if (skills) d.skills = skills;
     return d;
   }
 
@@ -176,6 +190,7 @@
       gear: d.gear.slice(),
       paint: { main: d.paint.main, glow: d.paint.glow },
       look: copyLook(d.look),
+      skills: d.skills.slice(),
       decals: ['number', 'bolt'],
       totals: {
         mass_kg: t.mass_kg, height_cm: t.height_cm, power_draw_w: t.power_draw_w,
@@ -416,6 +431,7 @@
     if (PART_SLOTS.indexOf(activeTab) !== -1) buildPartsPanel(activeTab);
     else if (activeTab === 'gear') buildGearPanel();
     else if (activeTab === 'paint') buildPaintPanel();
+    else if (activeTab === 'skills') buildSkillsPanel();
     else if (activeTab === 'tune') buildTunePanel();
     else buildSpecsPanel();
     if (refreshPanel) refreshPanel(SF.calc(design));
@@ -567,6 +583,105 @@
     return function () {
       const now = get();
       buttons.forEach(function (item) { setPicked(item.btn, now === item.hex); });
+    };
+  }
+
+  /* ---------- Skills tab: a 2-slot loadout (markup contract from the Designer) ---------- */
+
+  let skillSlot = 0;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function skillIcon(iconId) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'skill-icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#' + iconId);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function buildSkillsPanel() {
+    const head = el('div', 'panel-head');
+    head.appendChild(el('h2', 'panel-title', 'Skills'));
+    head.appendChild(el('p', 'panel-note', 'Pick 2 for the fight'));
+    ui.panel.appendChild(head);
+    const all = P.skills || [];
+    const find = function (id) { return all.find(function (k) { return k.id === id; }) || null; };
+
+    const loadout = el('div', 'loadout');
+    const slots = [0, 1].map(function (i) {
+      const b = el('button', 'loadout-slot');
+      b.type = 'button';
+      b.setAttribute('data-slot', String(i));
+      b.addEventListener('click', function () { skillSlot = i; refreshPanel(); });
+      const num = el('span', 'loadout-num', String(i + 1));
+      const ring = el('span', 'loadout-ring');
+      const name = el('span', 'loadout-name');
+      const meta = el('span', 'loadout-meta');
+      b.appendChild(num); b.appendChild(ring); b.appendChild(name); b.appendChild(meta);
+      loadout.appendChild(b);
+      return { btn: b, ring: ring, name: name, meta: meta };
+    });
+    ui.panel.appendChild(loadout);
+
+    ui.panel.appendChild(el('h3', 'panel-sub', 'Skill bay'));
+    const list = el('div', 'skill-list');
+    const cards = all.map(function (sk) {
+      const c = el('button', 'skill-card');
+      c.type = 'button';
+      const ic = el('span', 'skill-card-icon');
+      ic.appendChild(skillIcon(sk.icon));
+      const text = el('span', 'skill-card-text');
+      text.appendChild(el('span', 'skill-card-name', sk.name));
+      text.appendChild(el('span', 'skill-card-blurb', sk.blurb));
+      const chips = el('span', 'chips');
+      chips.appendChild(el('span', 'chip', 'Cooldown ' + sk.cooldown_s + ' s'));
+      chips.appendChild(el('span', 'chip', 'Energy ' + sk.energy));
+      if (sk.chip) chips.appendChild(el('span', 'chip chip-up', sk.chip));
+      text.appendChild(chips);
+      const badge = el('span', 'skill-card-badge');
+      c.appendChild(ic); c.appendChild(text); c.appendChild(badge);
+      if (sk.locked) {
+        c.disabled = true;
+        c.classList.add('is-locked');
+      } else {
+        c.addEventListener('click', function () {
+          const cur = design.skills.slice();
+          const at = cur.indexOf(sk.id);
+          if (at === skillSlot) cur[skillSlot] = undefined;            // tap again: empty the slot
+          else {
+            if (at !== -1) cur[at] = cur[skillSlot];                    // already in the other slot: swap
+            cur[skillSlot] = sk.id;
+          }
+          design.skills = cur.filter(function (id) { return !!id; });
+          if (skillSlot === 0 && design.skills.length === 1 && at !== 0) skillSlot = 1;
+          changed();
+        });
+      }
+      list.appendChild(c);
+      return { sk: sk, btn: c, badge: badge };
+    });
+    ui.panel.appendChild(list);
+
+    refreshPanel = function () {
+      slots.forEach(function (s2, i) {
+        const sk = find(design.skills[i]);
+        s2.btn.classList.toggle('is-active', i === skillSlot);
+        s2.btn.classList.toggle('is-empty', !sk);
+        s2.btn.setAttribute('aria-pressed', i === skillSlot ? 'true' : 'false');
+        while (s2.ring.firstChild) s2.ring.removeChild(s2.ring.firstChild);
+        if (sk) s2.ring.appendChild(skillIcon(sk.icon));
+        s2.name.textContent = sk ? sk.name : 'Empty slot';
+        s2.meta.textContent = sk ? 'Cooldown ' + sk.cooldown_s + ' s · Energy ' + sk.energy : 'Pick a skill below';
+      });
+      cards.forEach(function (c) {
+        const at = design.skills.indexOf(c.sk.id);
+        c.btn.classList.toggle('is-picked', at !== -1);
+        c.btn.setAttribute('aria-pressed', at !== -1 ? 'true' : 'false');
+        c.badge.textContent = c.sk.locked ? 'Locked' : (at !== -1 ? 'Slot ' + (at + 1) : '');
+      });
     };
   }
 

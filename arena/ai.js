@@ -54,6 +54,12 @@
       seen: 0, guardFor: 0, guardUntil: -1, dodgeFor: 0, dodgeAt: -1, retreatUntil: -1
     };
 
+    function withSkill(slot) {
+      const out = input(0, false, null);
+      out.skill = slot;
+      return out;
+    }
+
     function input(dir, block, press) {
       return { left: dir < 0, right: dir > 0, side: block || press ? 0 : mem.side, block: !!block, press: press || null };
     }
@@ -121,6 +127,22 @@
         const pick = v.gap <= REACH.uppercut ? 'uppercut' : v.gap <= REACH.hook ? 'hook' : v.gap <= REACH.jab ? 'jab' : null;
         if (pick && me.energy >= COST[pick]) return input(0, false, pick);
       }
+
+      // Skills (level 3+): overdrive before a combo, rush from range, EMP up close, parry an incoming hook/uppercut,
+      // and break a combo when it's on the receiving end.
+      if (L >= 3 && me.skills && me.skills.length) {
+        for (let i = 0; i < me.skills.length; i++) {
+          if (me.cooldown[i] > 0) continue;
+          const id = me.skills[i];
+          const ok = (me.action === 'idle' || me.action === 'recover');
+          if (!ok) continue;
+          if (id === 'charge_rush' && v.gap > 160 && v.gap < 420 && me.energy >= 25 && rng() < 0.04) return withSkill(i);
+          if (id === 'emp_shock' && v.gap < 150 && me.energy >= 30 && rng() < 0.03) return withSkill(i);
+          if (id === 'overdrive' && v.gap < 220 && me.energy >= 40 && rng() < 0.02) return withSkill(i);
+          if (id === 'counter_parry' && op.action === 'windup' && op.move !== 'jab' && v.gap < 150 && rng() < 0.25 * p.block * 2) return withSkill(i);
+        }
+      }
+      if (L >= 3 && op.combo >= 1 && me.energy >= 25 && rng() < 0.08 * L / 5) return input(0, false, 'dodge');
 
       // Full super meter: look for the finisher (an uppercut) when in reach.
       if (me.superM >= 100 && L >= 2 && me.energy >= COST.uppercut && (me.action === 'idle' || me.action === 'recover')) {

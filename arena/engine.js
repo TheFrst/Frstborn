@@ -8,7 +8,8 @@
  * returns { step(inputs), state(), result() }
  *   step(inputs) moves the fight exactly 1/60 s and returns the events of that step.
  *   inputs = { red: input, blue: input } for 'player' robots, where
- *   input  = { move: { x, z } (world direction, length <= 1), block: bool, press: 'jab' | 'hook' | 'uppercut' | 'dodge' | null }
+ *   input  = { move: { x, z } (world direction, length <= 1), block: bool, press: 'jab' | 'hook' | 'uppercut' | 'dodge' | null,
+ *              skill: 0 | 1 | null }   red / blue may also carry skills: [id, id] (see SKILLS)
  *            (the old { left, right } still works: it moves along the world x axis)
  *
  * The ring is a real floor (owner, 2026-11-29: "free movement around the whole ring"): each robot has x and z
@@ -64,8 +65,25 @@
   const MOVES = {
     jab: { energy: 10, windupMs: function (s) { return 250 - 20 * s; }, reach: 150, damage: 4, blocked: 0.25 },
     hook: { energy: 18, windupMs: function (s) { return 400 - 25 * s; }, reach: 120, damage: 8, blocked: 0.25 },
-    uppercut: { energy: 28, windupMs: function (s) { return 600 - 30 * s; }, reach: 100, damage: 13, blocked: 0.4 }
+    uppercut: { energy: 28, windupMs: function (s) { return 600 - 30 * s; }, reach: 100, damage: 13, blocked: 0.4 },
+    // the strike at the end of a Charge Rush (the skill pays the energy)
+    rush: { energy: 0, windupMs: function () { return 1; }, reach: 140, damage: 10, blocked: 0.35 }
   };
+
+  // Skills: two slots per robot, chosen in the garage. Names are placeholders until Samuel decides.
+  const SKILLS = {
+    overdrive: { energy: 20, cooldownMs: 14000, locked: false },
+    charge_rush: { energy: 25, cooldownMs: 12000, locked: false },
+    emp_shock: { energy: 30, cooldownMs: 18000, locked: false },
+    counter_parry: { energy: 15, cooldownMs: 10000, locked: false },
+    ground_pound: { energy: 30, cooldownMs: 16000, locked: true },
+    field_repair: { energy: 35, cooldownMs: 30000, locked: true }
+  };
+  const OVERDRIVE_TICKS = ticks(4000);
+  const RUSH_TICKS = ticks(420);
+  const RUSH_SPEED = 560;                                    // px per second
+  const EMP_RANGE = 200;
+  const BREAKER_COST = 25;
   const PRESSES = ['jab', 'hook', 'uppercut', 'dodge'];
   const MODES = ['quick', 'practice', 'auto', 'ranked'];
 
@@ -112,6 +130,10 @@
       buffer: null, bufferLeft: 0, combo: 0, lastHitTick: -1e9,
       knockdowns: 0, kdCaused: 0, damage10: 0, thrown: 0, landed: 0, punchId: 0, brain: null
     };
+    f.skills = cleanSkills(s.skills);
+    f.cooldown = f.skills.map(function () { return 0; });
+    f.overdrive = 0;
+    f.parry = 0;
     if (control.indexOf('ai:') === 0 && arena.ai) {
       const bits = control.split(':');
       f.brain = arena.ai.create(Number(bits[1]), rng, bits[2] || null);
@@ -119,8 +141,17 @@
     return f;
   }
 
-  function windupTicks(move, speed) {
-    return Math.max(1, ticks(MOVES[move].windupMs(speed)));
+  function cleanSkills(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    list.slice(0, 2).forEach(function (id) {
+      if (typeof id === 'string' && SKILLS[id] && !SKILLS[id].locked && out.indexOf(id) === -1) out.push(id);
+    });
+    return out;
+  }
+
+  function windupTicks(move, speed, overdrive) {
+    return Math.max(1, Math.round(ticks(MOVES[move].windupMs(speed)) * (overdrive ? 0.7 : 1)));
   }
 
   arena.createFight = function (opts) {
@@ -170,6 +201,8 @@
       f.mz = 0;
       f.kbx = 0;
       f.kbz = 0;
+      f.overdrive = 0;
+      f.parry = 0;
       f.buffer = null;
       f.bufferLeft = 0;
       f.combo = 0;
@@ -217,7 +250,8 @@
       else mx = (i.right ? 1 : 0) - (i.left ? 1 : 0);
       const len = Math.hypot(mx, mz);
       if (len > 1) { mx /= len; mz /= len; }
-      return { mx: mx, mz: mz, block: !!i.block, press: press };
+      const skill = i.skill === 0 || i.skill === 1 ? i.skill : null;
+      return { mx: mx, mz: mz, block: !!i.block, press: press, skill: skill };
     }
 
     // A computer robot thinks in its own frame: forward = toward the opponent (right/left keep working as
@@ -230,13 +264,14 @@
       const d = Math.hypot(o.x - f.x, o.z - f.z) || 1;
       const ux = (o.x - f.x) / d;
       const uz = (o.z - f.z) / d;
-      const out = readInput({ move: { x: ux * fwd - uz * side, z: uz * fwd + ux * side }, block: i.block, press: i.press });
+      const out = readInput({ move: { x: ux * fwd - uz * side, z: uz * fwd + ux * side }, block: i.block, press: i.press, skill: i.skill });
       return out;
     }
 
     function snapshot(f) {
       return {
-        side: f.side, facing: 1, x: f.x, z: f.z, onRopes: f.onRopes, energy: f.energy, superM: f.superM, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
+        side: f.side, facing: 1, x: f.x, z: f.z, onRopes: f.onRopes, energy: f.energy, superM: f.superM,
+        skills: f.skills.slice(), cooldown: f.cooldown.map(function (c) { return c * STEP_MS; }), combo: f.combo, integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10,
         action: f.action, move: f.move, timerMs: f.timer * STEP_MS, punchId: f.punchId, blocking: f.blocking,
         stats: { power: f.stats.power, armour: f.stats.armour, speed: f.stats.speed, energy: f.stats.energy }
       };
@@ -262,7 +297,12 @@
       f.timer -= 1;
       if (f.timer > 0) return;
       if (f.action === 'windup') strikes.push(f);
-      else if (f.action === 'dodge') setAction(f, 'recover', RECOVERY_TICKS, 'dodge');
+      else if (f.action === 'rush') {
+        f.punchId += 1;
+        f.thrown += 1;
+        setAction(f, 'windup', 1, 'rush');
+        emit({ type: 'windup', side: f.side, move: 'rush' });
+      } else if (f.action === 'dodge') setAction(f, 'recover', RECOVERY_TICKS, 'dodge');
       else setAction(f, 'idle');
     }
 
@@ -300,7 +340,7 @@
       }
       const finisher = att.finisher;
       att.finisher = false;
-      const raw = mv.damage * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
+      const raw = mv.damage * (move === 'rush' ? 1 + 0.06 * att.stats.power : 1) * (0.7 + 0.15 * att.stats.power) * (1 - 0.04 * def.stats.armour) *
         (1 + 0.1 * att.combo) * (chain ? 1 + chain.bonus : 1) * (finisher ? 2.2 : 1) *
         (blocked ? (finisher ? 0.6 : mv.blocked) : 1);
       const dmg10 = Math.round(raw * 10);
@@ -338,12 +378,22 @@
         const move = att.move;
         if (gap() > MOVES[move].reach || aim(att) < ARC_COS) return { att: att, def: def, move: move, hit: false, dodged: false };
         if (def.action === 'dodge') return { att: att, def: def, move: move, hit: false, dodged: true };
+        if (def.parry > 0) return { att: att, def: def, move: move, hit: false, parried: true };
         return { att: att, def: def, move: move, hit: true, blocked: def.blocking };
       });
       outcomes.forEach(function (o) { setAction(o.att, 'recover', RECOVERY_TICKS, o.move); });
       outcomes.forEach(function (o) {
         if (o.hit) applyHit(o.att, o.def, o.move, o.blocked);
-        else {
+        else if (o.parried) {
+          // Counter-Parry: no damage, the attacker is thrown off balance
+          o.def.parry = 0;
+          setAction(o.att, 'stagger', STAGGER_TICKS);
+          o.att.buffer = null;
+          o.att.combo = 0;
+          o.att.chain = [];
+          addSuper(o.def, 15);
+          emit({ type: 'parry', side: o.def.side, target: o.att.side, move: o.move });
+        } else {
           if (o.dodged) addSuper(o.def, 7);
           if (o.att.finisher) o.att.finisher = false;
           emit({ type: 'miss', side: o.att.side, move: o.move, dodged: o.dodged });
@@ -377,8 +427,55 @@
       emit({ type: 'count', count: count });
     }
 
+    function useSkill(f, slot) {
+      const id = f.skills[slot];
+      if (!id || f.cooldown[slot] > 0 || f.action === 'down' || f.action === 'rush') return;
+      if (f.action !== 'idle' && f.action !== 'recover') return;
+      const sk = SKILLS[id];
+      if (f.energy < sk.energy) { emit({ type: 'noEnergy', side: f.side, move: 'skill' + slot }); return; }
+      const o = other(f);
+      f.energy -= sk.energy;
+      f.cooldown[slot] = ticks(sk.cooldownMs);
+      if (id === 'overdrive') {
+        f.overdrive = OVERDRIVE_TICKS;
+      } else if (id === 'charge_rush') {
+        setAction(f, 'rush', RUSH_TICKS, 'rush');
+      } else if (id === 'emp_shock') {
+        if (gap() <= EMP_RANGE && o.action !== 'down') {
+          setAction(o, 'stagger', ticks(600 + 80 * f.stats.energy));
+          o.buffer = null;
+          o.bufferLeft = 0;
+          o.blocking = false;
+          emit({ type: 'stun', side: f.side, target: o.side });
+        }
+      } else if (id === 'counter_parry') {
+        f.parry = ticks(450 + 50 * f.stats.speed);
+      }
+      emit({ type: 'skill', side: f.side, id: id, slot: slot });
+    }
+
+    // Combo Breaker: while being hit in a combo, Dodge shoves the attacker back and ends the combo.
+    function tryBreaker(f) {
+      const o = other(f);
+      if (o.combo < 1 || f.energy < BREAKER_COST || f.action === 'down' || o.action === 'down') return false;
+      if (tick - o.lastHitTick > COMBO_TICKS) return false;
+      f.energy -= BREAKER_COST;
+      const d = Math.hypot(o.x - f.x, o.z - f.z) || 1;
+      o.kbx += (o.x - f.x) / d * 320;
+      o.kbz += (o.z - f.z) / d * 320;
+      setAction(o, 'stagger', ticks(320));
+      o.buffer = null;
+      o.combo = 0;
+      o.chain = [];
+      if (f.action === 'stagger') setAction(f, 'idle');
+      emit({ type: 'breaker', side: f.side, target: o.side });
+      return true;
+    }
+
     function applyIntent(f, intent) {
       if (f.action === 'down') return;
+      if (intent.skill === 0 || intent.skill === 1) useSkill(f, intent.skill);
+      if (intent.press === 'dodge' && tryBreaker(f)) intent.press = null;
       if (intent.press) {
         f.buffer = intent.press;
         f.bufferLeft = BUFFER_TICKS;
@@ -403,7 +500,7 @@
             // a full super meter turns the next uppercut into the finisher
             const fin = press === 'uppercut' && f.superM >= SUPER_MAX;
             if (fin) { f.superM = 0; f.finisher = true; f.finishers += 1; }
-            setAction(f, 'windup', windupTicks(press, f.stats.speed) + (fin ? ticks(120) : 0), press);
+            setAction(f, 'windup', windupTicks(press, f.stats.speed, f.overdrive > 0) + (fin ? ticks(120) : 0), press);
             emit({ type: 'windup', side: f.side, move: press, finisher: fin });
           }
           return;
@@ -441,12 +538,17 @@
       if (f.action === 'idle' && !f.blocking && (f.mx || f.mz)) {
         const along = f.mx * fx + f.mz * fz;                // + toward the opponent
         const k = along < 0 ? 0.8 + 0.2 * (1 + along) : 1;  // straight back is 80% speed
-        const sp = (120 + 20 * f.stats.speed) * k / TICKS_PER_S;
+        const sp = (120 + 20 * f.stats.speed) * k * (f.overdrive > 0 ? 1.25 : 1) / TICKS_PER_S;
         f.x += f.mx * sp;
         f.z += f.mz * sp;
       } else if (f.action === 'dodge') {
         f.x -= fx * DODGE_SPEED / TICKS_PER_S;
         f.z -= fz * DODGE_SPEED / TICKS_PER_S;
+      } else if (f.action === 'rush') {
+        f.x += fx * RUSH_SPEED / TICKS_PER_S;
+        f.z += fz * RUSH_SPEED / TICKS_PER_S;
+        // close enough: the dash turns into the strike (resolved like any punch: reach and aim decide)
+        if (gap() <= 30) f.timer = 1;
       }
     }
 
@@ -521,6 +623,11 @@
         checkKnockdowns();
         if (phase !== 'fight') return;
       }
+      both.forEach(function (f) {
+        for (let i = 0; i < f.cooldown.length; i++) if (f.cooldown[i] > 0) f.cooldown[i] -= 1;
+        if (f.overdrive > 0) f.overdrive -= 1;
+        if (f.parry > 0) f.parry -= 1;
+      });
       both.forEach(function (f) { applyIntent(f, intents[f.side]); });
       both.forEach(turnFighter);
       both.forEach(moveFighter);
@@ -576,7 +683,10 @@
     function view(f) {
       return {
         side: f.side, control: f.control, x: f.x, z: f.z, yaw: f.yaw, onRopes: f.onRopes, aim: aim(f),
-        superM: f.superM, finisher: f.finisher,
+        superM: f.superM, finisher: f.finisher, overdrive: f.overdrive > 0, parry: f.parry > 0,
+        skills: f.skills.map(function (id, i) {
+          return { id: id, cdMs: f.cooldown[i] * STEP_MS, cdMaxMs: SKILLS[id].cooldownMs, energy: SKILLS[id].energy };
+        }),
         integrity: f.hp10 / 10, maxIntegrity: f.max10 / 10, energy: f.energy,
         action: f.action, move: f.move,
         progress: f.duration ? 1 - f.timer / f.duration : 0, timerMs: f.timer * STEP_MS,
@@ -613,6 +723,7 @@
     MOVES: MOVES,
     DODGE_COST: DODGE_COST,
     SUPER_MAX: SUPER_MAX,
+    SKILLS: SKILLS,
     CHAINS: CHAINS,
     rng: mulberry32
   };

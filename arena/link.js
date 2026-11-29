@@ -92,8 +92,21 @@
       parts: parts, tune: tune, gear: raw.gear.slice(),
       paint: { main: raw.paint.main, glow: raw.paint.glow },
       look: checkLook(raw.look),
+      skills: checkSkills(raw.skills),
       decals: ['number', 'bolt'], specs: {}, submission: null
     };
+  }
+
+  // up to two different, unlocked skills; a file without the field gets the starter pair
+  function checkSkills(raw) {
+    const all = (SF.PARTS && SF.PARTS.skills) || [];
+    if (!Array.isArray(raw)) return ['overdrive', 'charge_rush'];
+    const out = [];
+    raw.slice(0, 2).forEach(function (id) {
+      const sk = all.find(function (k) { return k.id === id; });
+      if (sk && !sk.locked && out.indexOf(id) === -1) out.push(id);
+    });
+    return out;
   }
 
   // The garage's look block (trim, wear, per-part colours). Optional: anything wrong falls back to the default.
@@ -188,7 +201,7 @@
     if (!d) return null;
     const file = {
       format: d.format, version: d.version, name: d.name, number: d.number, team: d.team,
-      parts: d.parts, tune: d.tune, gear: d.gear, paint: d.paint, look: d.look, decals: d.decals
+      parts: d.parts, tune: d.tune, gear: d.gear, paint: d.paint, look: d.look, skills: d.skills, decals: d.decals
     };
     return CODE_PREFIX + toBase64Url(JSON.stringify(file));
   }

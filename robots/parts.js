@@ -78,6 +78,22 @@ window.SF.PARTS = {
     { id: 'moss_green', slot: 'paint', name: 'Moss Green', hex: '#6aa84f' }
   ],
 
+  // Skills: two slots per robot. Numbers must match arena/engine.js SKILLS. Names are placeholders (Samuel decides).
+  skills: [
+    { id: 'overdrive', name: 'Overdrive', icon: 'sk-overdrive', energy: 20, cooldown_s: 14, locked: false,
+      blurb: 'Motors run hot for 4 s: faster punches and footwork.', chip: 'Speed up' },
+    { id: 'charge_rush', name: 'Charge Rush', icon: 'sk-rocket', energy: 25, cooldown_s: 12, locked: false,
+      blurb: 'Dash in and land a heavy straight if it reaches.', chip: 'Scales with Power' },
+    { id: 'emp_shock', name: 'EMP Shock', icon: 'sk-shock', energy: 30, cooldown_s: 18, locked: false,
+      blurb: 'A short-range pulse locks the other robot for a moment. No damage.', chip: 'Stun' },
+    { id: 'counter_parry', name: 'Counter-Parry', icon: 'sk-guard', energy: 15, cooldown_s: 10, locked: false,
+      blurb: 'A short parry: the next punch does nothing and staggers the attacker.', chip: 'Counter' },
+    { id: 'ground_pound', name: 'Ground Pound', icon: 'sk-stomp', energy: 30, cooldown_s: 16, locked: true,
+      blurb: 'A stomp that shoves a close opponent back. Coming later.', chip: 'Knockback' },
+    { id: 'field_repair', name: 'Field Repair', icon: 'sk-repair', energy: 35, cooldown_s: 30, locked: true,
+      blurb: 'Restores a little Integrity over 3 s. Coming later.', chip: 'Repair' }
+  ],
+
   // trim colour (accent panels and edges in the 3D kit)
   trims: [
     { id: 'bare_steel', slot: 'trim', name: 'Bare Steel', hex: '#9aa3ad' },

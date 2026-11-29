@@ -28,9 +28,20 @@
     ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
     Shift: 'block', i: 'block', j: 'jab', k: 'hook', l: 'uppercut', ' ': 'dodge'
   };
+  const SKILL_KEYS = { q: 0, e: 1 };
+  const SKILL_ICONS = {
+    overdrive: 'sk-overdrive', charge_rush: 'sk-rocket', emp_shock: 'sk-shock', counter_parry: 'sk-guard',
+    ground_pound: 'sk-stomp', field_repair: 'sk-repair'
+  };
+  const SKILL_NAMES = {
+    overdrive: 'Overdrive', charge_rush: 'Charge Rush', emp_shock: 'EMP Shock', counter_parry: 'Counter-Parry',
+    ground_pound: 'Ground Pound', field_repair: 'Field Repair'
+  };
+  const COMBO_WINDOW_MS = 600;
   // Gamepad (standard layout): left stick moves; A jab, X hook, Y uppercut, B dodge, bumpers/triggers block.
   const PAD_PRESS = { 0: 'jab', 2: 'hook', 3: 'uppercut', 1: 'dodge' };
-  const PAD_BLOCK = [4, 5, 6, 7];
+  const PAD_BLOCK = [6, 7];
+  const PAD_SKILL = { 4: 0, 5: 1 };
   const END_DELAY_MS = 2600;
   const TUTORIAL_KEY = 'fighttgthr-tutorial-v1';
   const MAX_PARTICLES = 90;
@@ -328,8 +339,108 @@
 
   /* ---------- game feel: announcer, super meter, first-fight tutorial (looks styled by the Designer) ---------- */
 
+  function pressSkill(slot) {
+    if (!run || !run.playerSide) return;
+    run.skillPress = slot;
+    const b = ui.skillBtns && ui.skillBtns[slot];
+    if (b) {
+      b.classList.add('is-down');
+      setTimeout(function () { b.classList.remove('is-down'); }, 130);
+    }
+  }
+
+  function grabSkillUi() {
+    ui.skillPad = $('skill-pad');
+    ui.skillBtns = Array.prototype.slice.call(document.querySelectorAll('#skill-pad [data-skill-slot]'));
+    ui.skillBtns.forEach(function (btn) {
+      const slot = Number(btn.getAttribute('data-skill-slot'));
+      btn.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        if (!run || run.paused) return;
+        pressSkill(slot);
+      });
+      btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function (e) { if (e.detail === 0 && run && !run.paused) pressSkill(slot); });
+    });
+    ui.comboMeter = $('combo-meter');
+    ui.comboNum = $('combo-num');
+    ui.comboBonus = $('combo-bonus');
+  }
+
+  // set up the two skill buttons for this fight (icons, names), or hide the pad when the robot has no skills
+  function setupSkills(st) {
+    if (!ui.skillPad) return;
+    const list = run.playerSide ? (st[run.playerSide].skills || []) : [];
+    ui.skillPad.hidden = !list.length;
+    ui.skillBtns.forEach(function (btn, i) {
+      const sk = list[i];
+      btn.hidden = !sk;
+      if (!sk) return;
+      btn.setAttribute('aria-label', (SKILL_NAMES[sk.id] || 'Skill') + ', key ' + (i === 0 ? 'Q' : 'E'));
+      const use = btn.querySelector('use');
+      if (use) use.setAttribute('href', '#' + (SKILL_ICONS[sk.id] || 'sk-overdrive'));
+      btn.classList.remove('is-cooling', 'is-flash');
+      btn.classList.add('is-ready');
+      btn.style.setProperty('--ready', '1');
+    });
+  }
+
+  function updateSkills(st) {
+    if (!ui.skillPad || ui.skillPad.hidden || !run.playerSide) return;
+    const me = st[run.playerSide];
+    (me.skills || []).forEach(function (sk, i) {
+      const btn = ui.skillBtns[i];
+      if (!btn) return;
+      const ready = sk.cdMs <= 0;
+      const share = ready ? 1 : 1 - sk.cdMs / sk.cdMaxMs;
+      const key = (ready ? 'r' : Math.ceil(sk.cdMs / 1000) + ':' + share.toFixed(2)) + (me.energy < sk.energy ? 'L' : '');
+      if (run.cache['sk' + i] === key) return;
+      const was = run.cache['skReady' + i];
+      run.cache['sk' + i] = key;
+      run.cache['skReady' + i] = ready;
+      btn.style.setProperty('--ready', share.toFixed(3));
+      btn.classList.toggle('is-cooling', !ready);
+      btn.classList.toggle('is-ready', ready);
+      btn.classList.toggle('is-low', ready && me.energy < sk.energy);
+      const time = btn.querySelector('.skill-time');
+      if (time) time.textContent = ready ? '' : String(Math.ceil(sk.cdMs / 1000));
+      if (ready && was === false) {
+        btn.classList.add('is-flash');
+        setTimeout(function () { btn.classList.remove('is-flash'); }, 500);
+      }
+    });
+  }
+
+  // the broadcast-style combo counter: counts the watched robot's hits in a row
+  function comboHit(e, now) {
+    const side = run.playerSide || 'red';
+    if (e.side !== side) { if (e.target === side && !e.blocked) run.comboHits = 0; return; }
+    run.comboHits = (now <= run.comboEnds ? run.comboHits : 0) + 1;
+    run.comboEnds = now + COMBO_WINDOW_MS * 1.6;
+    run.comboSpan = COMBO_WINDOW_MS * 1.6;
+    run.comboBonus = (e.chain ? e.chain + '  ' : '') + (e.combo > 0 ? '+' + (e.combo * 10) + '% damage' : '');
+    if (!ui.comboMeter || run.comboHits < 2) return;
+    const m = ui.comboMeter;
+    m.hidden = false;
+    setText(ui.comboNum, String(run.comboHits));
+    setText(ui.comboBonus, run.comboBonus);
+    m.classList.remove('tier-1', 'tier-2', 'tier-3', 'is-bump');
+    m.classList.add(run.comboHits >= 7 ? 'tier-3' : run.comboHits >= 4 ? 'tier-2' : 'tier-1');
+    void m.offsetWidth;
+    m.classList.add('is-bump');
+  }
+
+  function updateCombo(now) {
+    const m = ui.comboMeter;
+    if (!m || m.hidden) return;
+    const left = (run.comboEnds - now) / (run.comboSpan || 1);
+    if (left <= 0) { m.hidden = true; run.comboHits = 0; return; }
+    m.style.setProperty('--t', Math.max(0, Math.min(1, left)).toFixed(3));
+  }
+
   function buildFeel() {
     if (ui.announce) return;
+    grabSkillUi();
     const a = document.createElement('p');
     a.className = 'announce';
     a.setAttribute('aria-live', 'polite');
@@ -497,6 +608,11 @@
       if (down && !prev[i] && !out.press) out.press = PAD_PRESS[i];
       prev[i] = down;
     });
+    Object.keys(PAD_SKILL).forEach(function (i) {
+      const down = !!(gp.buttons[i] && gp.buttons[i].pressed);
+      if (down && !prev['s' + i] && run.skillPress === null) run.skillPress = PAD_SKILL[i];
+      prev['s' + i] = down;
+    });
     run.padPrev = prev;
     return out;
   }
@@ -531,7 +647,13 @@
         setPaused(!run.paused);
         return;
       }
-      const ctl = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      const lower = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (SKILL_KEYS[lower] !== undefined) {
+        e.preventDefault();
+        if (!run.paused && run.playerSide && !e.repeat) pressSkill(SKILL_KEYS[lower]);
+        return;
+      }
+      const ctl = KEYS[lower];
       if (!ctl) return;
       e.preventDefault();
       if (run.paused || !run.playerSide) return;
@@ -590,7 +712,9 @@
       ? { x: basis.rx * sx + basis.fx * sy, z: basis.rz * sx + basis.fz * sy }
       : { x: sx, z: sy };
     const press = run.queue.shift() || pad.press || null;
-    const input = { move: move, block: held('block') || pad.block, press: press };
+    const skill = run.skillPress;
+    run.skillPress = null;
+    const input = { move: move, block: held('block') || pad.block, press: press, skill: skill };
     const out = {};
     out[run.playerSide] = input;
     return out;
@@ -949,14 +1073,8 @@
     if (!run.s3) popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
     node.recoil = e.blocked ? 0.35 : 1;
     if (node.bag) node.swingV += dir * (e.move === 'uppercut' ? 0.026 : e.move === 'hook' ? 0.02 : 0.014);
-    sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : e.move));
+    sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : e.move === 'rush' ? 'hook' : e.move));
     if (!e.blocked && (e.finisher || (e.move === 'uppercut' && e.damage >= 11))) sound.play('roar');
-    if (e.combo >= 1) {
-      const combo = ui.side[e.side].combo;
-      combo.textContent = 'Combo ×' + (e.combo + 1);
-      combo.hidden = false;
-      run.comboUntil[e.side] = performance.now() + 900;
-    }
     if (run.opts.mode === 'practice' && e.side === run.playerSide) {
       run.practice.total += e.damage;
       run.practice.best = Math.max(run.practice.best, e.combo + 1);
@@ -980,20 +1098,34 @@
           break;
         case 'hit':
           onHit(e, st);
+          comboHit(e, performance.now());
           if (e.finisher && !e.blocked) announce('STEEL BREAKER!', 'super', 1500);
-          else if (!e.blocked && e.move === 'uppercut' && e.damage >= 11) announce('HUGE UPPERCUT!', 'hot');
-          else if (!e.blocked && e.move === 'hook' && e.damage >= 10) announce('BIG HOOK!', 'hot');
+          // a big clean shot: the crowd gasps (no text)
+          else if (!e.blocked && e.damage >= 10) sound.play('crowd');
           break;
         case 'chain':
-          announce(e.name + '!', 'combo', 1000);
           sound.play('crowd');
           break;
         case 'superReady':
-          if (e.side === run.playerSide) { announce('SUPER READY: UPPERCUT!', 'super', 1400); sound.play('superReady'); }
+          if (e.side === run.playerSide) sound.play('superReady');
           break;
         case 'windup':
-          if (e.finisher) announce('FINISHER!', 'super', 900);
           sound.play('servo');
+          break;
+        case 'skill':
+          sound.play(e.id === 'charge_rush' ? 'whoosh' : e.id === 'emp_shock' ? 'superReady' : 'servo');
+          break;
+        case 'stun':
+          sound.play('block');
+          break;
+        case 'parry':
+          sound.play('block');
+          sound.play('superReady');
+          sound.play('crowd');
+          break;
+        case 'breaker':
+          sound.play('block');
+          sound.play('whoosh');
           break;
         case 'miss':
           if (!run.s3) popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
@@ -1001,7 +1133,7 @@
           break;
         case 'knockdown':
           banner('Knockdown!', 1400, 'hot');
-          announce('KNOCKDOWN!', 'hot', 1400);
+          announce('KNOCKDOWN!', 'hot announce-down side-' + e.side, 1400);
           sound.play('knockdown');
           sound.play('roar');
           break;
@@ -1015,7 +1147,7 @@
         case 'ko':
           showCount(0);
           banner('KO!', END_DELAY_MS, 'hot');
-          announce('K.O.!', 'hot', END_DELAY_MS);
+          announce('K.O.!', 'hot announce-ko', END_DELAY_MS);
           sound.play('ko');
           sound.play('roar');
           setTimeout(function () { sound.play('bell3'); }, 700);
@@ -1028,7 +1160,12 @@
           banner('The judges decide…', END_DELAY_MS);
           break;
         case 'noEnergy':
-          if (e.side === run.playerSide) flashButton(e.move);
+          if (e.side === run.playerSide) {
+            if (/^skill[01]$/.test(e.move)) {
+              const sb = ui.skillBtns && ui.skillBtns[Number(e.move.slice(5))];
+              if (sb) { sb.classList.remove('is-empty'); void sb.offsetWidth; sb.classList.add('is-empty'); setTimeout(function () { sb.classList.remove('is-empty'); }, 450); }
+            } else flashButton(e.move);
+          }
           break;
         case 'end':
           if (e.method === 'draw') banner('It\'s a draw!', END_DELAY_MS);
@@ -1296,7 +1433,7 @@
         }
       }
       h.kd.forEach(function (mark, i) { mark.classList.toggle('is-on', i < f.knockdowns); });
-      if (!h.combo.hidden && now > (run.comboUntil[side] || 0)) h.combo.hidden = true;
+      if (!h.combo.hidden) h.combo.hidden = true;
     });
     if (st.practice) {
       setText(ui.round, 'Practice');
@@ -1317,6 +1454,8 @@
       ui.announce.style.opacity = '0';
       if (now > (run.announceUntil || 0) + 300) ui.announce.hidden = true;
     }
+    updateSkills(st);
+    updateCombo(now);
     if (run.playerSide && ui.buttons.uppercut) {
       ui.buttons.uppercut.classList.toggle('is-super', (st[run.playerSide].superM || 0) >= 100);
     }
@@ -1361,12 +1500,25 @@
 
   /* ---------- start / stop ---------- */
 
+  // the robot's own two skills; a computer robot without any gets a pair picked from its name (always the same)
+  function skillsFor(entry) {
+    if (entry.dummy) return [];
+    const own = entry.skills || (entry.design && entry.design.skills);
+    if (Array.isArray(own) && own.length) return own.slice(0, 2);
+    if (entry.control === 'player') return [];
+    const pairs = [['charge_rush', 'counter_parry'], ['overdrive', 'emp_shock'], ['charge_rush', 'emp_shock'], ['overdrive', 'counter_parry']];
+    const name = String(entry.name || '');
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return pairs[h % pairs.length];
+  }
+
   function start(opts) {
     grabUi();
     stop();
     const engine = arena.createFight({
-      red: { design: opts.red.design, stats: opts.red.stats, control: opts.red.control },
-      blue: { design: opts.blue.design, stats: opts.blue.stats, control: opts.blue.control },
+      red: { design: opts.red.design, stats: opts.red.stats, control: opts.red.control, skills: skillsFor(opts.red) },
+      blue: { design: opts.blue.design, stats: opts.blue.stats, control: opts.blue.control, skills: skillsFor(opts.blue) },
       seed: opts.seed, mode: opts.mode
     });
     const playerSide = opts.red.control === 'player' ? 'red' : (opts.blue.control === 'player' ? 'blue' : null);
@@ -1374,6 +1526,7 @@
       opts: opts, engine: engine, playerSide: playerSide,
       paused: false, endAt: 0, acc: 0, last: performance.now(), raf: 0,
       holds: { left: {}, right: {}, up: {}, down: {}, block: {} }, queue: [], particles: [], popups: [], joy: { x: 0, y: 0 },
+      skillPress: null, comboHits: 0, comboEnds: 0, comboSpan: 1, comboBonus: '',
       cam: null, cache: {}, size: { w: 1, h: 1 }, bannerUntil: 0, comboUntil: {},
       names: { red: opts.red.name, blue: opts.blue.name },
       practice: { total: 0, best: 0 }, leaveArmed: false
@@ -1411,6 +1564,8 @@
     try { run.s3 = !!(arena.stage3d && arena.stage3d.start(ui.ringWrap, Object.assign({ playerSide: playerSide }, opts))); } catch (err) { run.s3 = false; }
     showJoystick(run.s3 && !!playerSide);
     if (ui.announce) ui.announce.hidden = true;
+    if (ui.comboMeter) ui.comboMeter.hidden = true;
+    setupSkills(engine.state());
     ['red', 'blue'].forEach(function (side) {
       const h = ui.side[side];
       if (h.superFill) { h.superFill.style.width = '0%'; h.superBar.classList.remove('is-full'); }
