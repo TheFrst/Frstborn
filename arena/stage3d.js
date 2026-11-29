@@ -14,7 +14,7 @@ import { RenderPass } from '../lib/three-0.170.0/RenderPass.js';
 import { UnrealBloomPass } from '../lib/three-0.170.0/UnrealBloomPass.js';
 import { OutputPass } from '../lib/three-0.170.0/OutputPass.js';
 import { ShaderPass } from '../lib/three-0.170.0/ShaderPass.js';
-import { mergeGeometries } from '../lib/three-0.170.0/BufferGeometryUtils.js';
+import { buildHall } from './hall3d.js';
 
 const SF = window.SF = window.SF || {};
 const arena = SF.arena = SF.arena || {};
@@ -60,6 +60,7 @@ const isPhone = (function () {
 
 let template = null;
 let batteredTex = null;
+const USE_BATTERED = false;      // needs a battered set that matches the PBR maps (asked from the Blender worker)
 let hiresTex = null;
 const HDRI_URL = '../assets/3d/env/crossfit_gym_1k.hdr';       // Poly Haven "Crossfit Gym", CC0
 const MAX_DEBRIS = 24;
@@ -175,12 +176,12 @@ function matTextures() {
       g.fill();
     }
     // scuffs: soft dark smears, rubber marks, a few resin dust patches
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 60; i++) {
       const x = 260 + R() * (w - 520);
       const y = 260 + R() * (w - 520);
-      g.fillStyle = 'rgba(0,0,0,' + (0.04 + R() * 0.09).toFixed(3) + ')';
+      g.fillStyle = 'rgba(0,0,0,' + (0.03 + R() * 0.06).toFixed(3) + ')';
       g.beginPath();
-      g.ellipse(x, y, 12 + R() * 70, 4 + R() * 18, R() * Math.PI, 0, Math.PI * 2);
+      g.ellipse(x, y, 10 + R() * 40, 3 + R() * 10, R() * Math.PI, 0, Math.PI * 2);
       g.fill();
     }
     for (let i = 0; i < 40; i++) {
@@ -192,12 +193,6 @@ function matTextures() {
       g.moveTo(x, y);
       g.quadraticCurveTo(x + (R() - 0.5) * 160, y + (R() - 0.5) * 160, x + (R() - 0.5) * 220, y + (R() - 0.5) * 220);
       g.stroke();
-    }
-    for (let i = 0; i < 24; i++) {
-      g.fillStyle = 'rgba(255,255,255,' + (0.006 + R() * 0.014).toFixed(3) + ')';
-      g.beginPath();
-      g.ellipse(300 + R() * (w - 600), 300 + R() * (w - 600), 30 + R() * 90, 20 + R() * 50, R() * 3, 0, Math.PI * 2);
-      g.fill();
     }
   });
   const rough = canvasTex(512, 512, function (g, w) {
@@ -371,14 +366,14 @@ function buildStage() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.className = 'ring3d';
   renderer.domElement.setAttribute('aria-hidden', 'true');
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#030407');
-  scene.fog = new THREE.FogExp2('#05060a', 0.055);
+  scene.background = new THREE.Color('#020306');
+  scene.fog = new THREE.FogExp2('#05070c', 0.03);
   // reflections: the dark studio at first, then the real HDRI (kept low, so the hall stays dark)
   scene.environment = darkEnvironment(renderer);
   scene.environmentIntensity = 1.0;
@@ -391,7 +386,7 @@ function buildStage() {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
   /* lights: one strong top spot, a cool rim from behind, faint corner colours, almost no fill */
-  scene.add(new THREE.HemisphereLight('#4a5672', '#0d0b0a', 0.12));
+  scene.add(new THREE.HemisphereLight('#56648a', '#0d0b0a', 0.2));
   const key = new THREE.SpotLight('#fff1dc', 520, 16, 0.31, 0.6, 1.4);
   key.position.set(0.3, 8.2, 0.6);
   key.target.position.set(0, 0, 0);
@@ -408,9 +403,14 @@ function buildStage() {
   rimRed.position.set(-3.1, 2.2, -2.9);
   const rimBlue = new THREE.PointLight('#3d9bff', 10, 7, 1.8);
   rimBlue.position.set(3.1, 2.2, -2.9);
-  const front = new THREE.DirectionalLight('#c9d6ff', 0.12);
-  front.position.set(0, 2, 8);
-  scene.add(rim, rimRed, rimBlue, front);
+  // two broadcast light towers at opposite corners: they model the fighters from the sides, whatever the camera angle
+  const towerA = new THREE.SpotLight('#ffe6c8', 380, 24, 0.3, 0.6, 1.4);
+  towerA.position.set(7.5, 6.5, 6.5);
+  towerA.target.position.set(0, 1, 0);
+  const towerB = new THREE.SpotLight('#cfe0ff', 320, 24, 0.3, 0.6, 1.4);
+  towerB.position.set(-7.5, 6.5, -6.5);
+  towerB.target.position.set(0, 1, 0);
+  scene.add(rim, rimRed, rimBlue, towerA, towerA.target, towerB, towerB.target);
   const flash = new THREE.PointLight('#ffd27a', 0, 3.5, 2);
   scene.add(flash);
   // a small light riding with the camera (like a broadcast camera light): highlights slide over the metal as it moves
@@ -420,6 +420,7 @@ function buildStage() {
   scene.add(camera);
 
   const haze = hazeCone(8.2, 3.6);
+  haze.material.uniforms.uStrength.value = 0.13;
   haze.position.copy(key.position);
   scene.add(haze);
 
@@ -434,6 +435,7 @@ function buildStage() {
   platform.position.y = -0.375;
   platform.receiveShadow = true;
   ring.add(platform);
+  const mirror = buildMirror(top);
   // canvas edge lip (the padded apron edge)
   const lipMat = new THREE.MeshStandardMaterial({ color: '#1a1d27', roughness: 0.6 });
   [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(function (d) {
@@ -521,87 +523,9 @@ function buildStage() {
   }
   scene.add(ring);
 
-  /* the hall: floor, LED boards, risers with a crowd in shadow, phone flashes, a light truss */
-  const hallFloor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: '#07080c', roughness: 0.55, metalness: 0.2 }));
-  hallFloor.rotation.x = -Math.PI / 2;
-  hallFloor.position.y = -0.75;
-  hallFloor.receiveShadow = true;
-  scene.add(hallFloor);
-
-  const led = ledTexture();
-  const ledMat = new THREE.MeshBasicMaterial({ map: led, toneMapped: false, color: new THREE.Color(1.5, 1.5, 1.5) });
-  const boards = [];
-  [[0, -4.3, 0, 8.6], [-4.3, 0, Math.PI / 2, 8.6], [4.3, 0, -Math.PI / 2, 8.6]].forEach(function (b) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(b[3], 0.55), ledMat);
-    m.position.set(b[0], -0.35, b[1]);
-    m.rotation.y = b[2];
-    led.repeat.set(1.4, 1);
-    boards.push(m);
-    scene.add(m);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(b[3], 0.75, 0.15), side);
-    back.position.set(b[0], -0.37, b[1]);
-    back.rotation.y = b[2];
-    back.translateZ(-0.09);
-    scene.add(back);
-  });
-
-  // crowd: simple seated figures, near black, picked out only by the rim light
-  const R = rand(5);
-  const body = new THREE.CapsuleGeometry(0.17, 0.32, 2, 6);
-  body.translate(0, 0.33, 0);
-  const head = new THREE.SphereGeometry(0.11, 8, 6);
-  head.translate(0, 0.78, 0);
-  const figure = mergeGeometries([body, head]);
-  const crowdMat = new THREE.MeshStandardMaterial({ color: '#16181f', roughness: 0.95, metalness: 0 });
-  const N = 520;
-  const crowd = new THREE.InstancedMesh(figure, crowdMat, N);
-  const riserMat = new THREE.MeshStandardMaterial({ color: '#0b0c11', roughness: 0.9 });
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const sc = new THREE.Vector3();
-  const pos = new THREE.Vector3();
-  const seats = [];
-  let n = 0;
-  for (let row = 0; row < 6; row++) {
-    const r = 5.2 + row * 0.85;
-    const y = -0.75 + row * 0.42;
-    const count = Math.floor(2 * Math.PI * r / 0.55);
-    const riser = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.4, r + 0.4, 0.42, 48, 1, true, Math.PI * 0.62, Math.PI * 1.76), riserMat);
-    riser.position.y = y + 0.21;
-    riser.material.side = THREE.DoubleSide;
-    scene.add(riser);
-    for (let i = 0; i < count && n < N; i++) {
-      const a = (i / count) * Math.PI * 2 + row * 0.17;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (z > 2.4 && Math.abs(x) < 5.5) continue;            // the camera side stays open
-      if (R() < 0.08) continue;                                // empty seats
-      pos.set(x + (R() - 0.5) * 0.15, y + 0.42, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-x, -z) + (R() - 0.5) * 0.5);
-      const k = 0.9 + R() * 0.25;
-      sc.set(k, k * (0.92 + R() * 0.16), k);
-      m4.compose(pos, q, sc);
-      crowd.setMatrixAt(n, m4);
-      seats.push(pos.clone().add(new THREE.Vector3(0, 0.7 * k, 0)));
-      n++;
-    }
-  }
-  crowd.count = n;
-  scene.add(crowd);
-
-  // phone flashes in the crowd
-  const FL = 40;
-  const flashGeo = new THREE.BufferGeometry();
-  flashGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(FL * 3), 3));
-  flashGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(FL * 3), 3));
-  const flashPts = new THREE.Points(flashGeo, new THREE.PointsMaterial({
-    size: 5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending, toneMapped: false
-  }));
-  flashPts.frustumCulled = false;
-  scene.add(flashPts);
-  const flashes = [];
-  for (let i = 0; i < FL; i++) flashes.push({ life: 0, seat: 0 });
+  /* the hall around the ring: stands, crowd, rafters, beams, screens, camera crews (hall3d.js) */
+  const hall = buildHall(scene, { led: ledTexture(), hazeCone: hazeCone, violet: BRAND_VIOLET });
+  const R = rand(7);
 
   // dust floating in the light cone
   const DUST = 220;
@@ -647,8 +571,16 @@ function buildStage() {
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 3), 3));
   sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 3), 3));
+  const sparkTex = canvasTex(32, 32, function (g, w) {
+    const grd = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.25, 'rgba(255,255,255,0.7)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, w);
+  }, false);
   const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
-    size: 0.06, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+    size: 0.1, map: sparkTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
   }));
   sparkPts.frustumCulled = false;
   scene.add(sparkPts);
@@ -682,10 +614,19 @@ function buildStage() {
   const finish = new ShaderPass(FinishShader);
   composer.addPass(finish);
 
+  // the mirror pass sees only layer 1: fighters, ropes, lamps and sparks (never the crowd)
+  scene.traverse(function (o) { if (o.isLight) o.layers.enable(1); });
+  ring.traverse(function (o) { o.layers.enable(1); });
+  platform.layers.disable(1);
+  truss.traverse(function (o) { o.layers.enable(1); });
+  sparkPts.layers.enable(1);
+  const feedCam = new THREE.PerspectiveCamera(30, 16 / 9, 0.3, 60);
+
   return {
     renderer: renderer, scene: scene, camera: camera, key: key, flash: flash, haze: haze,
     composer: composer, bloom: bloom, finish: finish,
-    sparks: sparks, sparkGeo: sparkGeo, flashes: flashes, flashGeo: flashGeo, seats: seats, led: led, dust: dust,
+    sparks: sparks, sparkGeo: sparkGeo, dust: dust, hall: hall, mirror: mirror, platform: platform,
+    feedCam: feedCam, feedN: new THREE.Vector3(0, 0, 1), frameNo: 0,
     ropeSides: ropeSides, cornerPosts: cornerPosts,
     smoke: smoke,
     cam: { pos: new THREE.Vector3(0, 2, 7), look: new THREE.Vector3(0, 1, 0), shake: 0 },
@@ -696,10 +637,11 @@ function buildStage() {
 
 /* ---------- quality levels (phones stay at 30+ fps) ---------- */
 
+// live = draw the big screens' live picture every N frames (0 = show the logo); mirror = soft reflection on the mat
 const QUALITY = {
-  low: { ratio: 1, post: false, shadow: 1024, bloomScale: 0 },
-  medium: { ratio: 1.35, post: true, shadow: 1024, bloomScale: 0.5 },
-  high: { ratio: 2, post: true, shadow: 2048, bloomScale: 0.5 }
+  low: { ratio: 1, post: false, shadow: 1024, bloomScale: 0, live: 0, mirror: false },
+  medium: { ratio: 1.35, post: true, shadow: 1024, bloomScale: 0.5, live: 5, mirror: false },
+  high: { ratio: 2, post: true, shadow: 2048, bloomScale: 0.5, live: 2, mirror: true }
 };
 
 function startQuality() {
@@ -716,6 +658,9 @@ function applyQuality(level) {
     stage.key.shadow.mapSize.set(Q.shadow, Q.shadow);
     if (stage.key.shadow.map) { stage.key.shadow.map.dispose(); stage.key.shadow.map = null; }
   }
+  stage.hall.setQuality(level);
+  stage.hall.setLive(Q.live > 0);
+  stage.mirror.u.uMirrorAmt.value = Q.mirror ? 0.17 : 0;
   measure();
 }
 
@@ -819,6 +764,7 @@ function makeFighter(entry, side) {
   const rim = new THREE.PointLight(side === 'red' ? '#ff3b3b' : '#3d8bff', 7, 3.2, 1.6);
   rim.position.set(0, 1.9, -0.75);
   r.root.add(rim);
+  r.root.traverse(function (o) { o.layers.enable(1); });
   r.root.add(contactShadow());
   return r;
 }
@@ -1002,7 +948,7 @@ function pieceFor(move, hitSide) {
 function wear(node, f, dt) {
   if (node.isBag || !f.maxIntegrity) return;
   const health = f.integrity / f.maxIntegrity;
-  if (batteredTex) node.setBattered(batteredTex, health < 0.5 || node.partsLeft().length < Object.keys(node.parts).length - 2);
+  if (batteredTex && USE_BATTERED) node.setBattered(batteredTex, health < 0.5 || node.partsLeft().length < Object.keys(node.parts).length - 2);
   node.smokeT = (node.smokeT || 0) - dt;
   if (health < 0.35 && node.smokeT <= 0) {
     node.smokeT = 0.12 + health * 0.6;
@@ -1021,6 +967,7 @@ function skillFx(node, f, dt) {
   if (!node.heat) {
     node.heat = new THREE.PointLight('#ff7a1a', 0, 2.6, 2);
     node.heat.position.set(0, 1.2, 0.2);
+    node.heat.layers.enable(1);
     node.root.add(node.heat);
   }
   const charging = f.action === 'windup' && f.move === 'rocket';
@@ -1124,28 +1071,113 @@ function updateSparks(dt) {
 
 function updateHall(dt, t, excitement) {
   const s = stage;
-  // LED boards scroll
-  s.led.offset.x = (s.led.offset.x + dt * 0.04) % 1;
-  // phone flashes: more of them when something big happens
-  const pos = s.flashGeo.attributes.position.array;
-  const col = s.flashGeo.attributes.color.array;
-  const rate = 1.2 + excitement * 30;
-  for (let i = 0; i < s.flashes.length; i++) {
-    const f = s.flashes[i];
-    if (f.life > 0) f.life -= dt;
-    else if (Math.random() < rate * dt / s.flashes.length * 4 && s.seats.length) {
-      f.life = 0.08 + Math.random() * 0.12;
-      f.seat = (Math.random() * s.seats.length) | 0;
-    }
-    const seat = s.seats[f.seat] || s.seats[0];
-    const on = f.life > 0 ? 8 : 0;
-    pos[i * 3] = seat ? seat.x : 0; pos[i * 3 + 1] = seat && on ? seat.y : -50; pos[i * 3 + 2] = seat ? seat.z : 0;
-    col[i * 3] = on; col[i * 3 + 1] = on; col[i * 3 + 2] = on * 1.05;
-  }
-  s.flashGeo.attributes.position.needsUpdate = true;
-  s.flashGeo.attributes.color.needsUpdate = true;
+  s.hall.update(dt, t, excitement);
   s.dust.rotation.y += dt * 0.02;
   s.finish.uniforms.uTime.value = t % 100;
+}
+
+/* ---------- the big screens' live picture: a TV camera side-on to both fighters ---------- */
+
+function renderFeed(st) {
+  const s = stage;
+  const M = fighterPos(st.red, camTmp.a);
+  const O = fighterPos(st.blue, camTmp.b);
+  const mid = camTmp.c.copy(M).add(O).multiplyScalar(0.5);
+  const d = M.distanceTo(O);
+  const n = camTmp.d.set(-(O.z - M.z), 0, O.x - M.x);
+  if (n.lengthSq() < 1e-6) n.set(0, 0, 1);
+  n.normalize();
+  if (n.dot(s.feedN) < 0) n.negate();                      // never flip sides
+  s.feedN.lerp(n, 0.1).normalize();
+  const dist = clamp(3.4 + d, 3.4, 7);
+  s.feedCam.position.copy(mid).addScaledVector(s.feedN, dist).setY(1.5);
+  s.feedCam.lookAt(mid.x, 1.1, mid.z);
+  const r = s.renderer;
+  s.hall.screens.forEach(function (m) { m.visible = false; });
+  const auto = r.shadowMap.autoUpdate;
+  r.shadowMap.autoUpdate = false;
+  r.setRenderTarget(s.hall.screenTarget);
+  r.render(s.scene, s.feedCam);
+  r.setRenderTarget(null);
+  r.shadowMap.autoUpdate = auto;
+  s.hall.screens.forEach(function (m) { m.visible = true; });
+}
+
+/* ---------- a soft mirror image on the mat (High quality): the scene drawn again from under the floor ---------- */
+
+function buildMirror(topMat) {
+  const rt = new THREE.WebGLRenderTarget(384, 384, { depthBuffer: true, type: THREE.HalfFloatType });
+  const cam = new THREE.PerspectiveCamera();
+  cam.layers.set(1);
+  const u = { tMirror: { value: rt.texture }, uMirrorMatrix: { value: new THREE.Matrix4() }, uMirrorAmt: { value: 0 } };
+  topMat.onBeforeCompile = function (shader) {
+    shader.uniforms.tMirror = u.tMirror;
+    shader.uniforms.uMirrorMatrix = u.uMirrorMatrix;
+    shader.uniforms.uMirrorAmt = u.uMirrorAmt;
+    shader.vertexShader = 'uniform mat4 uMirrorMatrix;\nvarying vec4 vMirrorUv;\n' +
+      shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n  vMirrorUv = uMirrorMatrix * modelMatrix * vec4(transformed, 1.0);');
+    shader.fragmentShader = 'uniform sampler2D tMirror;\nuniform float uMirrorAmt;\nvarying vec4 vMirrorUv;\n' +
+      shader.fragmentShader.replace('#include <opaque_fragment>',
+        '  if (uMirrorAmt > 0.0) {\n' +
+        '    vec2 sfUv = vMirrorUv.xy / vMirrorUv.w;\n' +
+        '    vec3 sfMir = texture2D(tMirror, sfUv).rgb * 0.36;\n' +
+        '    sfMir += texture2D(tMirror, sfUv + vec2(0.006, 0.0)).rgb * 0.16;\n' +
+        '    sfMir += texture2D(tMirror, sfUv - vec2(0.006, 0.0)).rgb * 0.16;\n' +
+        '    sfMir += texture2D(tMirror, sfUv + vec2(0.0, 0.008)).rgb * 0.16;\n' +
+        '    sfMir += texture2D(tMirror, sfUv - vec2(0.0, 0.008)).rgb * 0.16;\n' +
+        '    float sfFres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);\n' +
+        '    outgoingLight += min(sfMir, vec3(4.0)) * uMirrorAmt * (0.3 + 0.7 * sfFres);\n' +
+        '  }\n#include <opaque_fragment>');
+  };
+  topMat.customProgramCacheKey = function () { return 'sf-mat-mirror-v2'; };
+  return { rt: rt, cam: cam, u: u, plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4(), rot: new THREE.Matrix4() };
+}
+
+function renderMirror() {
+  const s = stage;
+  const M = s.mirror;
+  const camera = s.camera;
+  camera.updateMatrixWorld();
+  const C = camTmp.a.setFromMatrixPosition(camera.matrixWorld);
+  if (C.y < 0.1) return;
+  M.rot.extractRotation(camera.matrixWorld);
+  const L = camTmp.b.set(0, 0, -1).applyMatrix4(M.rot).add(C);
+  const vc = M.cam;
+  vc.position.set(C.x, -C.y, C.z);                        // the camera, mirrored in the floor
+  vc.up.set(0, 1, 0).applyMatrix4(M.rot);
+  vc.up.y *= -1;
+  vc.lookAt(L.x, -L.y, L.z);
+  vc.far = camera.far;
+  vc.updateMatrixWorld();
+  vc.projectionMatrix.copy(camera.projectionMatrix);
+  M.u.uMirrorMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+    .multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
+  // an oblique near plane at the floor, so nothing below the mat is drawn (Lengyel's method, as three's Reflector does)
+  M.plane.setFromNormalAndCoplanarPoint(camTmp.c.set(0, 1, 0), camTmp.d.set(0, 0.012, 0)).applyMatrix4(vc.matrixWorldInverse);
+  M.clip.set(M.plane.normal.x, M.plane.normal.y, M.plane.normal.z, M.plane.constant);
+  const pm = vc.projectionMatrix;
+  M.q.x = (Math.sign(M.clip.x) + pm.elements[8]) / pm.elements[0];
+  M.q.y = (Math.sign(M.clip.y) + pm.elements[9]) / pm.elements[5];
+  M.q.z = -1;
+  M.q.w = (1 + pm.elements[10]) / pm.elements[14];
+  M.clip.multiplyScalar(2 / M.clip.dot(M.q));
+  pm.elements[2] = M.clip.x;
+  pm.elements[6] = M.clip.y;
+  pm.elements[10] = M.clip.z + 1 - 0.003;
+  pm.elements[14] = M.clip.w;
+  const r = s.renderer;
+  const auto = r.shadowMap.autoUpdate;
+  r.shadowMap.autoUpdate = false;
+  const bg = s.scene.background;
+  const fog = s.scene.fog;
+  s.scene.fog = null;                                     // the mirror image is close: no fog in it
+  r.setRenderTarget(M.rt);
+  r.render(s.scene, vc);
+  r.setRenderTarget(null);
+  s.scene.fog = fog;
+  s.scene.background = bg;
+  r.shadowMap.autoUpdate = auto;
 }
 
 const tmpV = new THREE.Vector3();
@@ -1180,23 +1212,32 @@ function gameplayShot(st, dt) {
   const look = new THREE.Vector3();
   const tight = fight.excite;                          // dolly in on exchanges
   if (fight.me) {
-    const back = 2.9 + 0.3 * d - 0.45 * tight;
-    pos.copy(M).addScaledVector(u, -back).addScaledVector(right, 1.5).setY(2.55 + 0.06 * d);
-    look.copy(M).addScaledVector(u, d * 0.75).addScaledVector(right, 0.2).setY(1.05);
+    const back = 2.3 + 0.26 * d - 0.4 * tight;
+    pos.copy(M).addScaledVector(u, -back).addScaledVector(right, 1.2).setY(2.05 + 0.05 * d);
+    look.copy(M).addScaledVector(u, d * 0.7).addScaledVector(right, 0.15).setY(1.1);
   } else {
     // side-on: pick the side of the fighter line nearest to where the camera already is (no flips)
     const mid = M.clone().add(O).multiplyScalar(0.5);
     const n = right.clone();
     const cur = stage.cam.pos.clone().sub(mid);
     if (cur.dot(n) < 0) n.negate();
-    const dist = clamp(2.6 + d * 1.1 - 0.7 * tight, 2.6, 7);
-    pos.copy(mid).addScaledVector(n, dist).setY(1.45 + dist * 0.08);
+    const aspect = fight.size.w / Math.max(1, fight.size.h);
+    const vf = THREE.MathUtils.degToRad(aspect < 1 ? 54 : 42);
+    const hHalf = Math.atan(Math.tan(vf / 2) * aspect);
+    const dist = clamp(Math.max((d / 2 + 0.85 - 0.15 * tight) / Math.tan(hHalf), 1.3 / Math.tan(vf / 2)), 2.8, 5.9);
+    pos.copy(mid).addScaledVector(n, dist).setY(1.45 + dist * 0.07);
     look.copy(mid).setY(1.05);
   }
-  // keep the camera inside the hall and out of the posts
-  pos.x = clamp(pos.x, -6, 6);
-  pos.z = clamp(pos.z, -6, 6);
-  return { pos: pos, look: look, fov: fight.size.w / fight.size.h < 1 ? 56 : 42 };
+  keepInside(pos);
+  return { pos: pos, look: look, fov: fight.size.w / fight.size.h < 1 ? 54 : 42 };
+}
+
+// the camera never leaves the floor area inside the ringside barrier (the crowd starts just behind it)
+function keepInside(pos) {
+  const lim = stage.hall.cameraLimit;
+  const r = Math.hypot(pos.x, pos.z);
+  if (r > lim) { pos.x *= lim / r; pos.z *= lim / r; }
+  return pos;
 }
 
 // Broadcast moments: quick cuts that hold for a beat, then cut back.
@@ -1208,26 +1249,38 @@ function cutTo(kind, st, side) {
   const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
   const shot = { until: fight.t + 0.9, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40, kind: kind };
   if (kind === 'impact') {
-    // punch-in from the side of the robot that got hit, close and a little low
-    // side-on to both fighters, low and close, aimed at the robot taking the hit
+    // a side-on close-up of the robot taking the hit, with the fist coming in
     const o = st[side === 'red' ? 'blue' : 'red'];
-    const mid = fighterPos(o, new THREE.Vector3()).add(P).multiplyScalar(0.5);
-    const sideSign = stage.cam.pos.clone().sub(mid).dot(right) >= 0 ? 1 : -1;   // stay on the camera's side
-    shot.pos.copy(mid).addScaledVector(right, sideSign * 2.7).addScaledVector(fwd, 0.35).setY(1.15);
-    shot.look.copy(mid).addScaledVector(fwd, -0.15).setY(1.3);
-    shot.fov = 44;
+    const O = fighterPos(o, new THREE.Vector3());
+    const toAtt = O.clone().sub(P);
+    if (toAtt.lengthSq() < 1e-4) toAtt.copy(fwd);
+    toAtt.normalize();
+    const sideV = new THREE.Vector3(-toAtt.z, 0, toAtt.x);
+    const sgn = stage.cam.pos.clone().sub(P).dot(sideV) >= 0 ? 1 : -1;   // stay on the camera's side of the action
+    shot.pos.copy(P).addScaledVector(sideV, sgn * 2.15).addScaledVector(toAtt, 0.45).setY(1.3);
+    shot.look.copy(P).addScaledVector(toAtt, 0.3).setY(1.42);
+    shot.fov = 42;
     shot.until = fight.t + 0.75;
   } else if (kind === 'knockdown') {
-    // low, dramatic, from the floor
-    shot.pos.copy(P).addScaledVector(fwd, 2.4).addScaledVector(right, 1.2).setY(0.32);
-    shot.look.copy(P).addScaledVector(fwd, -0.4).setY(0.55);
-    shot.fov = 44;
+    // low and side-on: the fallen robot across the frame, the one still standing over it
+    const o = st[side === 'red' ? 'blue' : 'red'];
+    const O = fighterPos(o, new THREE.Vector3());
+    const away = P.clone().sub(O);
+    if (away.lengthSq() < 1e-4) away.copy(fwd).negate();
+    away.normalize();
+    const sideV = new THREE.Vector3(-away.z, 0, away.x);
+    const sgn = stage.cam.pos.clone().sub(P).dot(sideV) >= 0 ? 1 : -1;
+    shot.pos.copy(P).addScaledVector(away, 0.9).addScaledVector(sideV, sgn * 3.3).setY(0.55);
+    shot.look.copy(P).addScaledVector(away, 0.9).setY(0.6);
+    shot.fov = 56;
+    shot.wide = true;                                     // may stand outside the ropes (that side fades out)
     shot.until = fight.t + 2.6;
   }
-  // low cut cameras stay inside the ropes, so no rope crosses the lens
-  const lim = shot.pos.y < 1.6 ? RING_HALF - 0.35 : 6;
-  shot.pos.x = clamp(shot.pos.x, -lim, lim);
-  shot.pos.z = clamp(shot.pos.z, -lim, lim);
+  if (shot.pos.y < 1.6 && !shot.wide) {
+    const lim = RING_HALF - 0.35;
+    shot.pos.x = clamp(shot.pos.x, -lim, lim);
+    shot.pos.z = clamp(shot.pos.z, -lim, lim);
+  } else keepInside(shot.pos);
   fight.cut = shot;
   stage.cam.pos.copy(shot.pos);                      // a cut is instant
   stage.cam.look.copy(shot.look);
@@ -1247,7 +1300,7 @@ function updateCamera(st, dt, t) {
     fight.endT += dt;
     const W = fighterPos(st[result.winner], new THREE.Vector3());
     const a = fight.endT * 0.32 + (fight.endA || 0);
-    target = { pos: new THREE.Vector3(clamp(W.x + Math.sin(a) * 3.3, -5.5, 5.5), 2.45, clamp(W.z + Math.cos(a) * 3.3, -5.5, 5.5)),
+    target = { pos: keepInside(new THREE.Vector3(W.x + Math.sin(a) * 3.3, 2.45, W.z + Math.cos(a) * 3.3)),
       look: W.clone().setY(1.05), fov: 44 };
     k = 1 - Math.exp(-dt * 1.8);
   } else if (fight.cut && t < fight.cut.until) {
@@ -1294,6 +1347,9 @@ function updateCamera(st, dt, t) {
   cam.position.y += hand.y + (Math.random() - 0.5) * sh * 0.5;
   cam.lookAt(s.cam.look);
   cam.rotation.z += (Math.random() - 0.5) * sh * 0.05;
+  const camR = Math.hypot(cam.position.x, cam.position.z);
+  const inBeam = 1 - clamp((camR - 2.2) / 2.6, 0, 1);
+  s.haze.material.uniforms.uStrength.value = 0.15 - 0.115 * inBeam;
   // ropes: the side the camera is behind fades out, so no rope ever crosses the fighters
   const cp = cam.position;
   s.ropeSides.forEach(function (sd) {
@@ -1447,7 +1503,11 @@ function render(st, dt, paused) {
   updateCamera(st, d, fight.t);
   updateSparks(d);
   updateHall(d, fight.t, fight.excite);
-  if (QUALITY[stage.quality].post) stage.composer.render(d);
+  const Q = QUALITY[stage.quality];
+  stage.frameNo += 1;
+  if (Q.live && stage.frameNo % Q.live === 0) renderFeed(st);
+  if (Q.mirror) renderMirror();
+  if (Q.post) stage.composer.render(d);
   else stage.renderer.render(stage.scene, stage.camera);
   if (!paused) watchSpeed(dt / 1000);
 }
@@ -1590,7 +1650,7 @@ function onEvent(e, st) {
       const at = loser.jointWorld('neck', new THREE.Vector3());
       for (let i = 0; i < 10; i++) puff(at, 2, true);
       burst(at, dx >= 0 ? 1 : -1, false, true);
-      if (batteredTex) loser.setBattered(batteredTex, true);
+      if (batteredTex && USE_BATTERED) loser.setBattered(batteredTex, true);
     }
     fight.slow = 1.4;
     fight.flash = 0.8;

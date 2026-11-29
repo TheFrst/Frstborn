@@ -1,16 +1,18 @@
 /*
- * Frstborn garage: the 3D showroom.
- * Shows the player's Steel Fighter in 3D in place of the drawn picture: drag to turn, pinch or scroll to zoom,
- * a slow spin when nobody touches it. Paint and part choices change the 3D robot (colour, arm and leg length,
- * body width, head size). Saves and the design file are untouched: this only reads SF.garageDesign().
+ * Frstborn: the 3D showroom (used by the garage, and by the arena lobby through arena/hero3d.js).
+ * Shows a Steel Fighter in 3D in place of a drawn picture: drag to turn, pinch or scroll to zoom, a slow spin when
+ * nobody touches it. Paint, parts, trim and wear from the design change the 3D robot. It only reads the design.
  * No WebGL, or the model can't load: the drawn picture simply stays.
+ *
+ * mountViewer({ svg, getDesign, models, eventName, poll, pauseWhen, distance, label })
  */
 import { THREE, loadBestTemplate, loadEnvironment, Robot3D } from '../lib/sf3d.js';
 import { OrbitControls } from '../lib/three-0.170.0/OrbitControls.js';
 import { RoomEnvironment } from '../lib/three-0.170.0/RoomEnvironment.js';
 
 const SF = window.SF = window.SF || {};
-const MODEL_URLS = ['../assets/3d/steel-fighter-kit.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
+const KIT_MODELS = ['../assets/3d/steel-fighter-kit.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
+export const FIGHTER_MODELS = ['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
 
 function webglOK() {
   try {
@@ -26,10 +28,8 @@ function partsFor(design) {
   return { head: find(P.heads, d.head), body: find(P.bodies, d.body), arms: find(P.arms, d.arms), legs: find(P.legs, d.legs) };
 }
 
-function start(gltf) {
-  const svg = document.getElementById('robot-view');
-  if (!svg || typeof SF.garageDesign !== 'function') return;
-
+function start(gltf, o) {
+  const svg = o.svg;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -37,12 +37,14 @@ function start(gltf) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   const canvas = renderer.domElement;
-  canvas.className = 'robot-view robot-view-3d';
+  // the canvas takes the picture's own classes, so the page's size rules apply to it
+  canvas.className = (svg.getAttribute('class') || 'robot-view') + ' robot-view-3d';
   canvas.width = 400;
   canvas.height = 520;
   canvas.tabIndex = 0;
+  canvas.style.touchAction = 'none';
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Your Steel Fighter in 3D. Drag to turn it, pinch or scroll to zoom. Arrow keys turn it too.');
+  canvas.setAttribute('aria-label', o.label || 'Your Steel Fighter in 3D. Drag to turn it, pinch or scroll to zoom. Arrow keys turn it too.');
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -83,14 +85,15 @@ function start(gltf) {
   ringMesh.position.y = 0.004;
   scene.add(floor, ringMesh);
 
+  const dist = o.distance || 3.3;
   const camera = new THREE.PerspectiveCamera(34, 200 / 260, 0.1, 30);
-  camera.position.set(1.3, 1.45, 3.75);
+  camera.position.set(dist * 0.33, 1.35, dist * 0.94);
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.95, 0);
+  controls.target.set(0, 0.98, 0);
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.minDistance = 2.0;
+  controls.minDistance = 1.8;
   controls.maxDistance = 6;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = 1.62;
@@ -111,11 +114,10 @@ function start(gltf) {
   let lastKey = '';
 
   function applyDesign() {
-    const d = SF.garageDesign();
+    let d = null;
+    try { d = o.getDesign(); } catch (e) { d = null; }
     if (!d) return;
-    const paint = d.paint || {};
-    const parts = d.parts || {};
-    const keyNow = JSON.stringify([paint, parts, d.look || null]);
+    const keyNow = JSON.stringify([d.paint || null, d.parts || null, d.look || null]);
     if (keyNow === lastKey) return;
     lastKey = keyNow;
     const P = partsFor(d);
@@ -124,12 +126,14 @@ function start(gltf) {
     // the floor ring and rim stay in the UI accent (Orbit Violet); the glow colour shows in the robot's eyes
   }
   applyDesign();
-  window.addEventListener('sf:design', applyDesign);
+  if (o.eventName) window.addEventListener(o.eventName, applyDesign);
+  if (o.poll) setInterval(applyDesign, o.poll);
 
   // swap the drawn picture for the 3D one (same place, same size rules)
   svg.parentNode.insertBefore(canvas, svg.nextSibling);
   svg.setAttribute('hidden', '');
   svg.setAttribute('aria-hidden', 'true');
+  svg.style.display = 'none';
 
   function size() {
     const w = canvas.clientWidth || 200;
@@ -142,7 +146,7 @@ function start(gltf) {
   if (window.ResizeObserver) new ResizeObserver(size).observe(canvas);
   else window.addEventListener('resize', size);
 
-  // draw only while it's on screen and the tab is visible
+  // draw only while it's on screen, the tab is visible, and the page doesn't ask for a pause (a fight is on)
   let visible = true;
   if (window.IntersectionObserver) {
     new IntersectionObserver(function (entries) { visible = entries[0].isIntersecting; }).observe(canvas);
@@ -151,7 +155,8 @@ function start(gltf) {
   let t = 0;
   function frame() {
     const dt = Math.min(0.1, clock.getDelta());
-    if (visible && document.visibilityState !== 'hidden') {
+    const paused = o.pauseWhen ? !!o.pauseWhen() : false;
+    if (visible && !paused && document.visibilityState !== 'hidden' && canvas.clientWidth > 0) {
       t += dt;
       controls.update(dt);
       robot.poseShowroom(t, dt);
@@ -162,8 +167,15 @@ function start(gltf) {
   requestAnimationFrame(frame);
 }
 
-if (webglOK()) {
-  loadBestTemplate(MODEL_URLS).then(function (gltf) {
-    try { start(gltf); } catch (e) { /* keep the drawn robot */ }
+export function mountViewer(o) {
+  if (!o || !o.svg || typeof o.getDesign !== 'function' || !webglOK()) return;
+  loadBestTemplate(o.models || KIT_MODELS).then(function (gltf) {
+    try { start(gltf, o); } catch (e) { /* keep the drawn robot */ }
   }).catch(function () { /* keep the drawn robot */ });
+}
+
+// the garage: the modular kit robot, following the design being edited
+const garageSvg = document.getElementById('robot-view');
+if (garageSvg && typeof SF.garageDesign === 'function') {
+  mountViewer({ svg: garageSvg, getDesign: SF.garageDesign, models: KIT_MODELS, eventName: 'sf:design', distance: 3.0 });
 }

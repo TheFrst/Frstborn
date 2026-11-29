@@ -5,3 +5,6 @@ NOTES.md
 robots/*.md
 arena/*.md
 media/
+
+# Playwright test output (screenshots, logs)
+.playwright-mcp/
