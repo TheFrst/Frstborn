@@ -262,10 +262,22 @@ function darkEnvironment(renderer) {
   const box = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 30), new THREE.MeshBasicMaterial({ color: '#07080b', side: THREE.BackSide }));
   box.position.y = 5;
   env.add(box);
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2e0').multiplyScalar(7) }));
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2e0').multiplyScalar(5) }));
   top.rotation.x = Math.PI / 2;
   top.position.y = 9;
   env.add(top);
+  // the spotlight itself: a small, very hot disc, so polished steel shows a sharp highlight
+  const hot = new THREE.Mesh(new THREE.CircleGeometry(0.9, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4e4').multiplyScalar(18) }));
+  hot.rotation.x = Math.PI / 2;
+  hot.position.set(0.3, 8.9, 0.6);
+  env.add(hot);
+  // the light rig's lamps: a ring of bright points for little glints
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff0d8').multiplyScalar(8) }));
+    l.position.set(Math.cos(a) * 3.2, 7.4, Math.sin(a) * 3.2);
+    env.add(l);
+  }
   const strips = [['#7fb2ff', -9, 4], ['#7fb2ff', 9, 4], ['#ff5a4d', 0, -9]];
   strips.forEach(function (s) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s[0] === '#ff5a4d' ? 10 : 0.6, 2.5),
@@ -274,7 +286,7 @@ function darkEnvironment(renderer) {
     m.lookAt(0, 2, 0);
     env.add(m);
   });
-  const floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#3a3f52').multiplyScalar(0.6) }));
+  const floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#4a4f60').multiplyScalar(1.1) }));
   floorGlow.rotation.x = -Math.PI / 2;
   env.add(floorGlow);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -361,7 +373,7 @@ function buildStage() {
   scene.background = new THREE.Color('#030407');
   scene.fog = new THREE.FogExp2('#05060a', 0.055);
   scene.environment = darkEnvironment(renderer);
-  scene.environmentIntensity = 0.9;
+  scene.environmentIntensity = 1.3;
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
@@ -388,6 +400,11 @@ function buildStage() {
   scene.add(rim, rimRed, rimBlue, front);
   const flash = new THREE.PointLight('#ffd27a', 0, 3.5, 2);
   scene.add(flash);
+  // a small light riding with the camera (like a broadcast camera light): highlights slide over the metal as it moves
+  const glint = new THREE.PointLight('#fff6ea', 1.4, 4.5, 2);
+  glint.position.set(0.35, 0.25, 0);
+  camera.add(glint);
+  scene.add(camera);
 
   const haze = hazeCone(8.2, 3.6);
   haze.position.copy(key.position);
@@ -920,7 +937,7 @@ function burst(at, dir, blocked, big) {
   }
   s.flash.position.copy(at);
   s.flash.color.set(blocked ? '#c9bcff' : '#ffc46b');
-  s.flash.intensity = blocked ? 8 : big ? 34 : 18;
+  s.flash.intensity = blocked ? 6 : big ? 20 : 11;
 }
 
 function updateSparks(dt) {
