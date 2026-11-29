@@ -1415,3 +1415,276 @@ p {
     url("../assets/ui/brushed.webp") 0 0 / 320px 160px,
     var(--plate-deep);
 }
+
+/* ==========================================================================
+   Skill loadout (rendered by garage.js into #panel when the Skills tab is on):
+   two slots on top, the skill bay below. Same icon sprite as the arena's skill keys.
+   ========================================================================== */
+
+/* nine tabs: 3 by 3 on phones, one row on wide screens */
+.tabs:has(#tab-skills) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (min-width: 600px) {
+  .tabs:has(#tab-skills) {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+}
+
+.skill-icon {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.loadout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.loadout-slot {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-height: 150px;
+  padding: 16px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: url("../assets/ui/scuff.webp") 0 0 / 360px 360px, var(--plate-deep);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+  text-align: center;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.12s var(--out);
+}
+
+.loadout-slot:active {
+  transform: translateY(1px);
+}
+
+/* the slot being filled */
+.loadout-slot.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.loadout-num {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  font-family: var(--display);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--text-3);
+}
+
+.loadout-slot.is-active .loadout-num {
+  color: var(--accent-hi);
+}
+
+/* the fitted skill sits in a full ring, like the key in the arena */
+.loadout-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #2c303c 0%, #1b1e26 70%);
+  box-shadow: inset 0 0 0 4px var(--accent-hi), inset 0 0 0 5px rgba(0, 0, 0, 0.6), 0 8px 16px -8px rgba(0, 0, 0, 0.95);
+  color: #ffffff;
+}
+
+.loadout-ring .skill-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.loadout-slot.is-empty .loadout-ring {
+  background: transparent;
+  box-shadow: none;
+  border: 2px dashed var(--line-3);
+}
+
+.loadout-name {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transform: skewX(-9deg);
+}
+
+.loadout-slot.is-empty .loadout-name {
+  color: var(--text-2);
+}
+
+.loadout-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.skill-list {
+  display: grid;
+  gap: 8px;
+}
+
+@media (min-width: 1024px) {
+  .skill-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.skill-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  min-height: 48px;
+  padding: 12px 12px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: url("../assets/ui/scuff.webp") 0 0 / 360px 360px, linear-gradient(180deg, #181a21 0%, #111318 100%);
+  box-shadow: var(--edge), var(--lift);
+  text-align: left;
+  transition: border-color 0.2s, transform 0.12s var(--out);
+}
+
+.skill-card:active {
+  transform: translateY(1px);
+}
+
+.skill-card-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #2c303c 0%, #1b1e26 70%);
+  box-shadow: inset 0 0 0 2px var(--line-2), 0 6px 12px -6px rgba(0, 0, 0, 0.9);
+  color: var(--accent-hi);
+}
+
+.skill-card-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-right: 56px;
+}
+
+.skill-card-name {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.skill-card-blurb {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.skill-card-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: none;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.skill-card.is-picked {
+  border-color: var(--accent);
+  background: url("../assets/ui/scuff.webp") 0 0 / 360px 360px, linear-gradient(180deg, #221c38 0%, #15122a 100%);
+  box-shadow: inset 0 0 0 1px var(--accent), var(--lift);
+}
+
+.skill-card.is-picked .skill-card-icon {
+  box-shadow: inset 0 0 0 3px var(--accent-hi), 0 6px 12px -6px rgba(0, 0, 0, 0.9);
+  color: #ffffff;
+}
+
+.skill-card.is-picked .skill-card-badge,
+.skill-card.is-locked .skill-card-badge {
+  display: block;
+}
+
+.skill-card.is-locked {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.skill-card.is-locked .skill-card-badge {
+  background: var(--steel-3);
+  color: var(--text-2);
+}
+
+@media (hover: hover) {
+  .loadout-slot:hover:not(.is-active),
+  .skill-card:hover:not(.is-locked):not(.is-picked) {
+    border-color: var(--line-3);
+  }
+}
+
+/* ---------- Paint tab toggles (garage.js): which part to paint, and how worn it looks ---------- */
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--plate-deep);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.chip-row .chip {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  transition: background-color 0.2s, color 0.2s, transform 0.1s var(--out);
+}
+
+.chip-row .chip:active {
+  transform: translateY(1px);
+}
+
+.chip-row .chip.is-picked,
+.chip-row .chip[aria-pressed="true"] {
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 14px -8px rgba(90, 47, 224, 0.9);
+  color: #ffffff;
+}
+
+@media (hover: hover) {
+  .chip-row .chip:hover:not(.is-picked):not([aria-pressed="true"]) {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+  }
+}

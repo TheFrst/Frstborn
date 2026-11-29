@@ -1779,7 +1779,8 @@ a {
     display: contents;
   }
 
-  .pad {
+  .pad-move,
+  .pad-right {
     align-self: end;
     padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
@@ -1788,7 +1789,7 @@ a {
     grid-area: move;
   }
 
-  .pad-act {
+  .pad-right {
     grid-area: act;
   }
 }
@@ -1806,11 +1807,12 @@ a {
 
   .ring-wrap,
   .pad-move,
-  .pad-act {
+  .pad-right {
     grid-area: stage;
   }
 
-  .pad {
+  .pad-move,
+  .pad-right {
     padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -1819,7 +1821,7 @@ a {
     z-index: 2;
   }
 
-  .pad-act {
+  .pad-right {
     justify-self: end;
     z-index: 2;
   }
@@ -2401,11 +2403,12 @@ body::after {
    the announcer's scale and opacity, so it gets no transform here.
    ========================================================================== */
 
+/* Big moments only. Every call-out is a broadcast graphic; small hits and misses get no text at all. */
 .announce {
   z-index: 2;
   padding: 0 12px;
   font-family: var(--display);
-  font-size: clamp(26px, 9vw, 60px);
+  font-size: clamp(24px, 8vw, 52px);
   font-weight: 900;
   font-style: oblique 10deg;
   letter-spacing: 0.06em;
@@ -2416,31 +2419,386 @@ body::after {
   white-space: nowrap;
 }
 
+/* KNOCKDOWN and K.O.: a full-width band, gold letters between gold rules, one light sweep across */
 .announce-hot {
+  overflow: hidden;
+  padding: 14px 16px 16px;
+  background:
+    linear-gradient(90deg, rgba(255, 194, 61, 0) 6%, rgba(255, 194, 61, 0.9) 30%, rgba(255, 194, 61, 0.9) 70%, rgba(255, 194, 61, 0) 94%) 0 0 / 100% 2px no-repeat,
+    linear-gradient(90deg, rgba(255, 194, 61, 0) 6%, rgba(255, 194, 61, 0.9) 30%, rgba(255, 194, 61, 0.9) 70%, rgba(255, 194, 61, 0) 94%) 0 100% / 100% 2px no-repeat,
+    linear-gradient(90deg, rgba(7, 8, 11, 0) 0%, rgba(7, 8, 11, 0.9) 14%, rgba(7, 8, 11, 0.9) 86%, rgba(7, 8, 11, 0) 100%);
   color: var(--gold);
-  font-size: clamp(30px, 11vw, 76px);
+  font-size: clamp(26px, 8.6vw, 84px);
+  letter-spacing: 0.05em;
+  text-shadow: 0 3px 0 #07080b, 0 10px 24px rgba(0, 0, 0, 0.9);
 }
 
+.announce-hot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -30%;
+  width: 22%;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: skewX(-18deg);
+  animation: sweep 0.9s var(--out) 0.08s both;
+  pointer-events: none;
+}
+
+/* K.O.: the biggest, widest and heaviest */
+.announce-ko {
+  padding: 18px 16px 20px;
+  font-size: clamp(56px, 22vw, 150px);
+  letter-spacing: 0.14em;
+  background:
+    linear-gradient(90deg, rgba(255, 194, 61, 0) 4%, var(--gold) 26%, var(--gold) 74%, rgba(255, 194, 61, 0) 96%) 0 0 / 100% 4px no-repeat,
+    linear-gradient(90deg, rgba(255, 194, 61, 0) 4%, var(--gold) 26%, var(--gold) 74%, rgba(255, 194, 61, 0) 96%) 0 100% / 100% 4px no-repeat,
+    linear-gradient(90deg, rgba(7, 8, 11, 0) 0%, rgba(7, 8, 11, 0.94) 12%, rgba(7, 8, 11, 0.94) 88%, rgba(7, 8, 11, 0) 100%);
+}
+
+/* KNOCKDOWN: the fallen robot's corner colour runs as slanted stripes at both ends of the band */
+.announce-down::after {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  background:
+    repeating-linear-gradient(-60deg, var(--corner, var(--gold)) 0 6px, transparent 6px 14px) 6% 50% / 64px 100% no-repeat,
+    repeating-linear-gradient(-60deg, var(--corner, var(--gold)) 0 6px, transparent 6px 14px) 94% 50% / 64px 100% no-repeat;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.announce-down.side-red {
+  --corner: var(--red);
+}
+
+.announce-down.side-blue {
+  --corner: var(--blue);
+}
+
+/* big single hits (HUGE UPPERCUT, BIG HOOK): a smaller white call-out on a gold underline, no band */
+.announce-hit {
+  padding-bottom: 10px;
+  font-size: clamp(22px, 7vw, 46px);
+  background: linear-gradient(90deg, rgba(255, 194, 61, 0) 30%, var(--gold) 42%, var(--gold) 58%, rgba(255, 194, 61, 0) 70%) 50% 100% / 100% 3px no-repeat;
+}
+
+/* combo names (1-1-2!): white letters between two slanted violet bars */
 .announce-combo {
-  color: var(--violet-hi);
-  font-size: clamp(24px, 8vw, 52px);
+  color: #ffffff;
+  font-size: clamp(22px, 7.5vw, 50px);
+  letter-spacing: 0.1em;
 }
 
-/* super: white letters on a slanted violet bar, the one solid call-out */
+.announce-combo::before,
+.announce-combo::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.66em;
+  margin: 0 0.4em;
+  vertical-align: 0.06em;
+  background: var(--violet);
+  transform: skewX(-20deg);
+  box-shadow: 0 2px 0 #07080b;
+}
+
+/* super and the finisher name: white letters on a slanted violet bar, with one sweep */
 .announce-super {
   left: 50% !important;
   right: auto !important;
   width: max-content;
   max-width: 94%;
-  padding: 6px 22px;
+  overflow: hidden;
+  padding: 8px 26px 10px;
   background: var(--violet);
-  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -3px 0 var(--violet-deep);
   color: #ffffff;
-  font-size: clamp(20px, 7vw, 44px);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  font-size: clamp(18px, 5.6vw, 54px);
+  letter-spacing: 0.04em;
+  text-shadow: 0 3px 0 rgba(7, 8, 11, 0.45);
   translate: -50% 0;
-  margin-left: 0;
+}
+
+.announce-super::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 30%;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.4) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: skewX(-18deg);
+  animation: sweep 0.8s var(--out) 0.05s both;
+  pointer-events: none;
+}
+
+@keyframes sweep {
+  from { left: -30%; }
+  to { left: 120%; }
+}
+
+/* no floating numbers, no "Miss": the 3D layer's pop-ups never show */
+.pop3d {
+  display: none !important;
+}
+
+/* ---------- combo counter: the hit count on the left of the ring ---------- */
+
+.combo-meter {
+  position: absolute;
+  left: 12px;
+  top: 30%;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto auto;
+  align-items: end;
+  column-gap: 8px;
+  pointer-events: none;
+  font-style: oblique 10deg;
+}
+
+.combo-num {
+  grid-row: 1 / span 2;
+  font-family: var(--display);
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 0.9;
+  color: #ffffff;
+  text-shadow: 0 3px 0 #07080b, 3px 0 0 #07080b, -2px 0 0 #07080b, 0 10px 24px rgba(0, 0, 0, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+
+.combo-word {
+  align-self: end;
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 2px 0 #07080b, 0 0 8px #07080b;
+}
+
+.combo-bonus {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--violet-hi);
+  text-shadow: 0 2px 0 #07080b, 0 0 8px #07080b;
+}
+
+.combo-bonus:empty {
+  display: none;
+}
+
+/* the combo window drains away under the count */
+.combo-timer {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  background: rgba(7, 8, 11, 0.8);
+  transform: skewX(-20deg);
+}
+
+.combo-timer i {
+  display: block;
+  height: 100%;
+  background: var(--violet-hi);
+  transform: scaleX(var(--t, 1));
+  transform-origin: 0 50%;
+}
+
+.combo-meter.tier-2 .combo-num,
+.combo-meter.tier-3 .combo-num {
+  color: var(--violet-hi);
+}
+
+.combo-meter.tier-3 .combo-num {
+  font-size: 80px;
+}
+
+.combo-meter.tier-3 .combo-timer i {
+  background: #ffffff;
+}
+
+.combo-meter.is-bump .combo-num {
+  animation: bump 0.22s var(--snap);
+}
+
+@keyframes bump {
+  from { scale: 1.35; }
+  to { scale: 1; }
+}
+
+/* ---------- skill keys: round, with a cooldown ring that fills clockwise ---------- */
+
+.pad-right {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+
+.pad-skill {
+  grid-auto-flow: column;
+  gap: 10px;
+}
+
+.skill {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #2c303c 0%, #1b1e26 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -2px 0 rgba(0, 0, 0, 0.5), 0 4px 0 #050608, 0 10px 18px -8px rgba(0, 0, 0, 0.9);
+  color: #ffffff;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 70ms var(--out), box-shadow 70ms var(--out), opacity 0.2s;
+}
+
+/* the ring: a conic fill masked to a 4 px band just inside the edge */
+.skill-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: conic-gradient(var(--violet-hi) calc(var(--ready, 1) * 1turn), rgba(255, 255, 255, 0.1) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px));
+  pointer-events: none;
+}
+
+.skill-icon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* seconds left, over a dimmed icon */
+.skill-time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 21px;
+  font-weight: 900;
+  font-style: oblique 10deg;
+  color: #ffffff;
+  text-shadow: 0 2px 0 #07080b;
+  pointer-events: none;
+}
+
+.skill-time:empty {
+  display: none;
+}
+
+.skill.is-cooling .skill-icon {
+  opacity: 0.12;
+}
+
+.skill.is-cooling .skill-ring {
+  background: conic-gradient(var(--text-2) calc(var(--ready, 0) * 1turn), rgba(255, 255, 255, 0.08) 0);
+}
+
+.skill.is-ready {
+  border-color: var(--violet);
+}
+
+/* one flash of the ring when a skill comes back */
+.skill.is-flash .skill-ring {
+  animation: ring-flash 0.5s var(--out);
+}
+
+@keyframes ring-flash {
+  0% { background: #ffffff; }
+  100% { background: var(--violet-hi); }
+}
+
+.skill.is-down {
+  transform: translateY(3px);
+  box-shadow: inset 0 0 0 1px var(--violet), inset 0 2px 6px rgba(0, 0, 0, 0.7), 0 1px 0 #050608;
+}
+
+.skill.is-low,
+.skill:disabled {
+  opacity: 0.42;
+}
+
+.skill-key {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: none;
+  min-width: 18px;
+  padding: 1px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--steel-1);
+  font-family: var(--display);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .skill-key {
+    display: block;
+  }
+}
+
+@media (min-aspect-ratio: 5/4) and (min-height: 560px) {
+  .skill {
+    width: 64px;
+    height: 64px;
+    background: radial-gradient(circle at 50% 35%, rgba(44, 48, 60, 0.9) 0%, rgba(27, 30, 38, 0.88) 70%);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  .combo-meter {
+    left: 28px;
+    top: 32%;
+  }
+
+  .combo-num {
+    font-size: 88px;
+  }
+
+  .combo-meter.tier-3 .combo-num {
+    font-size: 108px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announce-hot::before,
+  .announce-super::before {
+    display: none;
+  }
+
+  .combo-meter.is-bump .combo-num,
+  .skill.is-flash .skill-ring {
+    animation: none;
+  }
 }
 
 /* the super meter: a thin gold line under the energy line */

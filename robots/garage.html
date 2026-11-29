@@ -7,11 +7,20 @@
   <meta name="theme-color" content="#08090c">
   <meta name="description" content="Frstborn robot garage: design and tune your Steel Fighter.">
   <title>Frstborn Garage</title>
-  <link rel="stylesheet" href="../assets/ui/theme.css?v=1">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="../assets/ui/theme.css?v=2">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="stylesheet" href="viewer3d.css?v=3">
 </head>
 <body>
+  <!-- skill icons (one stroke style, 24 x 24), the same set as the arena's skill keys -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="sk-overdrive" viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H11l-1 8 8.5-11H12z"/></symbol>
+    <symbol id="sk-shock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/></symbol>
+    <symbol id="sk-guard" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M8.5 10.5h7M8.5 14h7"/></symbol>
+    <symbol id="sk-repair" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></symbol>
+    <symbol id="sk-rocket" viewBox="0 0 24 24"><path d="M13 7.5h4.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-2.5 2.5H13z"/><path d="M16 7.5v9M3 12h7M4.5 8.5h4M4.5 15.5h4"/></symbol>
+    <symbol id="sk-stomp" viewBox="0 0 24 24"><path d="M8 3h5v7.5l5 3V17H6v-3l2-1.2z"/><path d="M3 21h18M5.5 19.5L4 21M18.5 19.5L20 21"/></symbol>
+  </svg>
   <svg class="bg-gears" viewBox="0 0 200 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
     <path class="gear gear-a" fill-rule="evenodd" d="M245.0 27.8 L261.6 31.8 L261.6 48.2 L245.0 52.2 L242.9 61.5 L256.1 72.3 L249.0 87.2 L232.3 83.6 L226.3 91.0 L233.6 106.5 L220.7 116.8 L207.2 106.3 L198.6 110.4 L198.4 127.5 L182.3 131.2 L174.8 115.9 L165.2 115.9 L157.7 131.2 L141.6 127.5 L141.4 110.4 L132.8 106.3 L119.3 116.8 L106.4 106.5 L113.7 91.0 L107.7 83.6 L91.0 87.2 L83.9 72.3 L97.1 61.5 L95.0 52.2 L78.4 48.2 L78.4 31.8 L95.0 27.8 L97.1 18.5 L83.9 7.7 L91.0 -7.2 L107.7 -3.6 L113.7 -11.0 L106.4 -26.5 L119.3 -36.8 L132.8 -26.3 L141.4 -30.4 L141.6 -47.5 L157.7 -51.2 L165.2 -35.9 L174.8 -35.9 L182.3 -51.2 L198.4 -47.5 L198.6 -30.4 L207.2 -26.3 L220.7 -36.8 L233.6 -26.5 L226.3 -11.0 L232.3 -3.6 L249.0 -7.2 L256.1 7.7 L242.9 18.5Z M196.0 40.0A26 26 0 1 0 144.0 40.0A26 26 0 1 0 196.0 40.0Z"/>
     <path class="gear gear-b" fill-rule="evenodd" d="M76.8 158.2 L89.5 162.0 L89.5 178.0 L76.8 181.8 L74.2 190.7 L82.8 200.9 L74.2 214.3 L61.4 210.7 L54.4 216.7 L56.1 229.9 L41.6 236.6 L32.8 226.6 L23.6 227.9 L18.0 240.0 L2.2 237.7 L0.2 224.5 L-8.2 220.7 L-19.5 227.8 L-31.6 217.3 L-26.1 205.2 L-31.1 197.4 L-44.5 197.2 L-49.0 181.9 L-37.8 174.6 L-37.8 165.4 L-49.0 158.1 L-44.5 142.8 L-31.1 142.6 L-26.1 134.8 L-31.6 122.7 L-19.5 112.2 L-8.2 119.3 L0.2 115.5 L2.2 102.3 L18.0 100.0 L23.6 112.1 L32.8 113.4 L41.6 103.4 L56.1 110.1 L54.4 123.3 L61.4 129.3 L74.2 125.7 L82.8 139.1 L74.2 149.3Z M40.0 170.0A20 20 0 1 0 0.0 170.0A20 20 0 1 0 40.0 170.0Z"/>
