@@ -37,15 +37,17 @@ function personGeometry() {
     g.setAttribute('aArm', new THREE.BufferAttribute(tag, 1));
     parts.push(g);
   }
-  const torso = new THREE.BoxGeometry(0.38, 0.54, 0.24);
+  // rounded shapes with smooth normals (about 85 triangles): shoulders wider than the waist, a round head, thin arms
+  const torso = new THREE.CylinderGeometry(0.2, 0.15, 0.52, 7, 1, false);
+  torso.scale(1, 1, 0.62);
   torso.translate(0, 0.36, 0);
   part(torso, 0);
-  const head = new THREE.IcosahedronGeometry(0.118, 0);
-  head.translate(0, 0.79, 0.02);
+  const head = new THREE.SphereGeometry(0.112, 6, 4);
+  head.translate(0, 0.77, 0.02);
   part(head, 0);
   [1, -1].forEach(function (s) {
-    const arm = new THREE.BoxGeometry(0.1, 0.44, 0.1);
-    arm.translate(s * 0.25, 0.40, 0.02);                 // hangs from the shoulder (y 0.62)
+    const arm = new THREE.CylinderGeometry(0.05, 0.042, 0.44, 5, 1, true);
+    arm.translate(s * 0.235, 0.40, 0.02);               // hangs from the shoulder (y 0.62)
     part(arm, s);
   });
   return mergeGeometries(parts);

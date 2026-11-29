@@ -1123,7 +1123,6 @@
     const x = att.x + dir * (BODY_HALF + 14);
     const y = GROUND_Y - HIT_HEIGHT[e.move];
     if (!run.s3) sparks(x, y, dir, e.blocked, e.move === 'uppercut');
-    if (!run.s3) popText((e.blocked ? 'Block ' : '') + f1(e.damage), st[e.target].x, GROUND_Y - 330, e.blocked ? '#9fdcff' : '#ffd75e', e.blocked ? 28 : 36);
     node.recoil = e.blocked ? 0.35 : 1;
     if (node.bag) node.swingV += dir * (e.move === 'uppercut' ? 0.026 : e.move === 'hook' ? 0.02 : 0.014);
     sound.play(e.blocked ? 'block' : (e.finisher ? 'finisher' : (HIT_SOUND[e.move] || e.move)));
@@ -1183,7 +1182,6 @@
           sound.play('whoosh');
           break;
         case 'miss':
-          if (!run.s3) popText(e.dodged ? 'Dodged!' : 'Miss', st[e.side === 'red' ? 'blue' : 'red'].x, GROUND_Y - 330, '#f2f2f5', 26);
           sound.play('whoosh');
           break;
         case 'knockdown':
