@@ -1,0 +1,174 @@
+/* Steel Fighters / FightTgthr shared theme: "Fight Night on machined steel".
+   Fonts are self-hosted (no visitor ever talks to Google). Page sheets (arena.css, robots/style.css) build on these tokens.
+   Rules: one brand accent (Orbit Violet), corner colours only for the two corners, gold only for wins, ranks and knockdowns.
+   Corners are sharp or 4/8 px; depth comes from light (a top edge highlight + a soft drop shadow), never from glow. */
+
+@font-face {
+  font-family: "Orbitron";
+  font-style: normal;
+  font-weight: 500 900;
+  font-display: swap;
+  src: url("../fonts/orbitron-latin-var.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/barlow-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/barlow-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-700.woff2") format("woff2");
+}
+
+:root {
+  /* surfaces: graphite steel, darkest at the back */
+  --void: #07080b;
+  --floor: #0c0d11;
+  --steel-1: #14161c;
+  --steel-2: #1b1e26;
+  --steel-3: #252934;
+  --steel-4: #313643;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --line-3: rgba(255, 255, 255, 0.24);
+
+  /* text */
+  --text: #eceef3;
+  --text-2: #a7adba;
+  --text-3: #80879a;
+
+  /* brand and signals */
+  --violet: #7c4dff;
+  --violet-hi: #a586ff;
+  --violet-deep: #5a2fe0;
+  --violet-wash: rgba(124, 77, 255, 0.14);
+  --red: #ff4040;
+  --red-deep: #a8141c;
+  --blue: #2f8bff;
+  --blue-deep: #0f4fb8;
+  --gold: #ffc23d;
+  --gold-deep: #9c6a00;
+  --ok: #4fd68f;
+  --warn: #ffb020;
+  --bad: #ff5c5c;
+
+  /* materials */
+  --plate: linear-gradient(180deg, #1c1f28 0%, #15171d 100%);
+  --plate-deep: linear-gradient(180deg, #111318 0%, #0d0e12 100%);
+  --key: linear-gradient(180deg, #282c38 0%, #1b1e26 100%);
+  --key-down: linear-gradient(180deg, #17191f 0%, #1f2230 100%);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  --lift: 0 1px 0 rgba(0, 0, 0, 0.7), 0 16px 32px -18px rgba(0, 0, 0, 0.95);
+  --lift-big: 0 2px 0 rgba(0, 0, 0, 0.7), 0 28px 48px -24px rgba(0, 0, 0, 1);
+  --cut: 10px;
+
+  /* type */
+  --display: "Orbitron", "Barlow", system-ui, sans-serif;
+  --ui: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* motion: fast out, soft landing */
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --snap: cubic-bezier(0.2, 0.9, 0.25, 1.15);
+
+  color-scheme: dark;
+  accent-color: var(--violet);
+  caret-color: var(--violet-hi);
+}
+
+html {
+  background: var(--void);
+  scrollbar-color: var(--steel-4) var(--floor);
+}
+
+body {
+  font-family: var(--ui);
+  font-weight: 500;
+  color: var(--text);
+  background-color: var(--floor);
+}
+
+/* The room: grain over a vignette, fixed behind everything. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    url("grain.png") 0 0 / 128px 128px repeat,
+    radial-gradient(130% 85% at 50% 0%, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 55%),
+    radial-gradient(160% 120% at 50% 100%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.55) 100%),
+    var(--floor);
+}
+
+::selection {
+  background: var(--violet);
+  color: #ffffff;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--floor);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--floor);
+  border-radius: 5px;
+  background: var(--steel-4);
+}
+
+:focus-visible {
+  outline: 2px solid var(--violet-hi);
+  outline-offset: 3px;
+}
+
+/* "Made by TheFrst" credit with the Orbit One mark */
+.madeby {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 16px 0;
+  font-family: var(--display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.madeby img {
+  width: 20px;
+  height: 20px;
+}
+
+.privacy-note {
+  position: relative;
+  z-index: 1;
+  margin: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-3);
+}

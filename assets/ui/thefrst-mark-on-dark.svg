@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>TheFrst</title>
+  <defs><clipPath id="front"><rect x="-20" y="52" width="140" height="60" transform="rotate(-24 50 52)"/></clipPath></defs>
+  <g transform="">
+    <ellipse cx="50" cy="52" rx="44" ry="17" fill="none" stroke="#7c4dff" stroke-width="7" transform="rotate(-24 50 52)"/>
+    <path fill="#ffffff" d="M46 14h15v74H45V35l-11 5V26z"/>
+    <ellipse cx="50" cy="52" rx="44" ry="17" fill="none" stroke="#7c4dff" stroke-width="7" transform="rotate(-24 50 52)" clip-path="url(#front)"/>
+  </g>
+</svg>

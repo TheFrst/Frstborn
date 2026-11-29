@@ -1,5 +1,5 @@
-/* Steel Fighters home screen. Uses the tokens and base rules from style.css.
-   Same rules as the garage: one accent (orange), two corner sizes (8 and 16 px), spacing on a 4 px grid. */
+/* Steel Fighters home screen. Uses the tokens from ../assets/ui/theme.css and the base rules from style.css.
+   Same rules as the garage: one accent (Orbit Violet), corners 4/8 px or cut, spacing on a 4 px grid. */
 
 .home-app {
   display: flex;
@@ -24,10 +24,11 @@
 /* ---------- title ---------- */
 
 .home-title {
-  font-size: clamp(44px, 14vw, 56px);
+  font-family: var(--display);
+  font-size: clamp(40px, 12.5vw, 56px);
   font-weight: 900;
-  line-height: 0.95;
-  letter-spacing: 0.01em;
+  line-height: 0.98;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: #ffffff;
 }
@@ -37,13 +38,15 @@
 }
 
 .home-title-steel {
-  color: var(--muted);
+  color: var(--text-3);
 }
 
 .home-lead {
   margin-top: 12px;
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 600;
   line-height: 1.5;
+  color: var(--text-2);
 }
 
 /* ---------- your Steel Fighter ---------- */
@@ -53,9 +56,10 @@
   grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
   overflow: hidden;
-  background: var(--panel-deep);
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--edge), var(--lift-big);
 }
 
 /* The realistic picture fills the space that is left. It is cropped from the bottom, so the head is always in view. */
@@ -63,6 +67,18 @@
   position: relative;
   min-height: 0;
   background: #0d1017;
+}
+
+/* the photo sinks into the name plate instead of stopping at a hard line */
+.home-hero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30%;
+  background: linear-gradient(180deg, rgba(14, 15, 20, 0) 0%, rgba(14, 15, 20, 0.92) 100%);
+  pointer-events: none;
 }
 
 .home-hero-img {
@@ -79,9 +95,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 16px;
-  background: var(--panel);
-  border-top: 1px solid var(--border);
+  padding: 10px 16px 12px;
+  background: url("../assets/ui/brushed.webp") 0 0 / 320px 160px, var(--plate);
+  box-shadow: inset 0 1px 0 var(--line);
 }
 
 /* the player's own build, drawn small */
@@ -89,8 +105,9 @@
   flex: none;
   width: 40px;
   height: 52px;
-  border-radius: 8px;
-  background: var(--panel-deep);
+  border-radius: 6px;
+  background: var(--void);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .home-plate-text {
@@ -98,16 +115,20 @@
 }
 
 .home-name {
-  font-size: 20px;
+  font-family: var(--display);
+  font-size: 18px;
   font-weight: 900;
+  letter-spacing: 0.03em;
   line-height: 1.2;
+  text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 
 .home-meta {
   font-size: 14px;
+  font-weight: 600;
   line-height: 1.4;
-  color: var(--muted);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -125,16 +146,17 @@
   gap: 12px;
   min-height: 56px;
   padding: 0 20px;
-  border-radius: 16px;
-  font-size: 20px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  border-radius: 8px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
   line-height: 1;
   text-decoration: none;
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 0.08s, box-shadow 0.08s, border-color 0.15s, filter 0.15s;
+  transition: transform 0.12s var(--out), background-color 0.15s, border-color 0.2s, filter 0.2s;
 }
 
 .home-btn-icon {
@@ -146,40 +168,41 @@
 
 .home-btn-play {
   min-height: 64px;
-  margin-bottom: 4px;
   border: 0;
-  background: var(--orange);
-  box-shadow: 0 4px 0 var(--orange-deep);
-  color: var(--bg);
-  font-size: 24px;
+  border-radius: 0;
+  background: var(--violet);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  color: #ffffff;
+  font-size: 22px;
 }
 
 .home-btn-play:active {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 var(--orange-deep);
+  background: var(--violet-deep);
 }
 
 .home-btn-garage {
-  border: 2px solid var(--border);
-  background: var(--panel);
+  border: 1px solid var(--line-2);
+  background: var(--key);
+  box-shadow: var(--edge), var(--lift);
   color: var(--text);
 }
 
 .home-btn-garage .home-btn-icon {
-  fill: var(--orange);
+  fill: var(--violet-hi);
 }
 
 .home-btn-garage:active {
-  transform: translateY(2px);
+  transform: translateY(1px);
 }
 
 @media (hover: hover) {
   .home-btn-play:hover {
-    filter: brightness(1.08);
+    filter: brightness(1.1);
   }
 
   .home-btn-garage:hover {
-    border-color: var(--orange);
+    border-color: var(--line-3);
   }
 }
 
@@ -220,4 +243,24 @@
     align-self: start;
     max-width: 360px;
   }
+}
+
+/* Fight-night layer: the title leans forward like a broadcast graphic, the Play bar slants. */
+.home-title {
+  transform: skewX(-9deg);
+  transform-origin: 0 100%;
+}
+
+.home-btn-play {
+  transform: skewX(-10deg);
+  margin-inline: 6px;
+}
+
+.home-btn-play:active {
+  transform: skewX(-10deg) translateY(1px);
+}
+
+.home-name {
+  transform: skewX(-9deg);
+  transform-origin: 0 100%;
 }

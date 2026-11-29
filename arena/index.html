@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f1218">
+  <meta name="theme-color" content="#08090c">
   <meta name="description" content="FightTgthr: the robot boxing arena for your Frstborn Steel Fighter.">
   <title>FightTgthr Arena</title>
-  <link rel="stylesheet" href="arena.css?v=3">
+  <link rel="stylesheet" href="../assets/ui/theme.css?v=1">
+  <link rel="stylesheet" href="arena.css?v=6">
 </head>
 <body>
   <div class="app" id="app">
@@ -186,13 +187,14 @@
       <div class="panel">
         <h2 class="section-title">Controls</h2>
         <dl class="howto-keys">
-          <dt>Move</dt><dd>Left and right buttons, or A and D</dd>
+          <dt>Move</dt><dd>The stick on screen, W A S D or the arrow keys</dd>
           <dt>Jab</dt><dd>Fast and cheap, long reach. Key J</dd>
           <dt>Hook</dt><dd>Stronger, medium reach. Key K</dd>
           <dt>Uppercut</dt><dd>Strongest, short reach, breaks guards and stuns. Key L</dd>
-          <dt>Block</dt><dd>Hold to take a quarter of the damage. Uses Energy. Key S</dd>
+          <dt>Block</dt><dd>Hold to take a quarter of the damage. Uses Energy. Shift (or I)</dd>
           <dt>Dodge</dt><dd>A quick back-step; punches miss for a moment. Space</dd>
           <dt>Pause</dt><dd>The pause button, or Esc</dd>
+          <dt>Gamepad</dt><dd>Left stick moves. A jab, X hook, Y uppercut, B dodge, bumpers or triggers block</dd>
         </dl>
       </div>
       <div class="panel">
@@ -201,7 +203,9 @@
           <li>3 rounds of 60 seconds, with a 10-second break between rounds.</li>
           <li>Every move costs Energy. With too little Energy the move doesn't happen and its button flashes.</li>
           <li>Quick hits in a row build a combo: up to +30% damage.</li>
-          <li>When Integrity hits 0 your robot is knocked down. It gets up after a count of 8. Three knockdowns is a KO.</li>
+          <li>When Integrity hits 0 your robot is knocked down and the count goes from 1 to 10. Three knockdowns is a KO.</li>
+          <li>Land hits, block and dodge to fill your super meter (the gold line). When it is full the Uppercut button glows: your next Uppercut is the finisher.</li>
+          <li>Chains do bonus damage: Jab-Jab-Hook, Jab-Hook-Uppercut, Hook-Uppercut, Hook-Hook and Jab-Jab-Jab.</li>
           <li>No KO after 3 rounds? The judges add up damage dealt plus 10 points per knockdown. Equal points is a draw.</li>
           <li>Between rounds each robot gets back 10% Integrity and 20 Energy.</li>
         </ul>
@@ -308,7 +312,7 @@
           </button>
           <button class="ctl ctl-block" type="button" data-ctl="block">
             <svg class="ctl-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg>
-            <span class="ctl-label">Block</span><span class="ctl-key">S</span>
+            <span class="ctl-label">Block</span><span class="ctl-key">Shift</span>
           </button>
           <button class="ctl ctl-dodge" type="button" data-ctl="dodge">
             <svg class="ctl-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 18a7 7 0 0 0-7-7H5"/><path d="M9 7l-4 4 4 4"/></svg>
@@ -330,6 +334,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <p class="madeby"><img src="../assets/ui/thefrst-mark-on-dark.svg" width="20" height="20" alt="">Made by TheFrst</p>
   <p class="privacy-note">We only count visits, no cookies, nothing personal.</p>
   <script src="../robots/parts.js?v=2"></script>
   <script src="../robots/calc.js?v=2"></script>
@@ -342,7 +347,7 @@
   <script src="fight-ui.js?v=8"></script>
   <script src="ranked.js?v=1"></script>
   <script src="lobby.js?v=2"></script>
-  <script type="module" src="stage3d.js?v=11"></script>
+  <script type="module" src="stage3d.js?v=12"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b6e78d54e2f6449f90bd5bf7bc7903ce"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
