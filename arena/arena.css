@@ -2981,3 +2981,66 @@ body::after {
     animation: none;
   }
 }
+
+/* Narrow phones (found at 375 px and 360 px): big tile titles and small menu labels stay inside their boxes */
+@media (max-width: 719px) {
+  .mode-title {
+    font-size: clamp(20px, 5.9vw, 26px);
+  }
+
+  /* names are sized to the screen so a whole word fits on a line: the widest built-in name (Hammerhand)
+     on a weigh-in card, and a 9 or 10 letter word in the lobby */
+  .weigh-card {
+    padding-inline: 8px;
+  }
+
+  .weigh-corner {
+    margin-inline: -8px;
+  }
+
+  .weigh-name {
+    font-size: clamp(11px, calc((50vw - 62px) / 10.2), 15px);
+  }
+
+  .hero-name {
+    font-size: clamp(20px, 6.2vw, 30px);
+  }
+}
+
+/* short phones: the robot and the name sit side by side, so the name column is narrower */
+@media (max-width: 719px) and (max-height: 739px) {
+  .hero-name {
+    font-size: clamp(18px, 5.4vw, 24px);
+  }
+}
+
+@media (max-width: 389px) {
+  .small-btn {
+    font-size: 10.5px;
+    letter-spacing: 0.03em;
+  }
+
+  .weigh-corner {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+}
+
+/* Weigh-in: both cards share one set of rows, so the bands, robots, names and numbers line up
+   even when one side wraps onto a second line */
+@supports (grid-template-rows: subgrid) {
+  .weighin {
+    grid-template-rows: repeat(6, auto);
+    row-gap: 6px;
+  }
+
+  .weigh-card {
+    grid-row: 1 / span 6;
+    grid-template-rows: subgrid;
+    row-gap: 6px;
+  }
+
+  .weigh-vs {
+    grid-row: 1 / span 6;
+  }
+}
