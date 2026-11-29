@@ -129,7 +129,7 @@ function matTextures() {
   const R = rand(11);
   const color = canvasTex(2048, 2048, function (g, w) {
     // canvas mat: dark slate cloth with a woven grain, stitched border, logo, scuffs and boot marks
-    g.fillStyle = '#15171d';
+    g.fillStyle = '#0f1014';
     g.fillRect(0, 0, w, w);
     const img = g.getImageData(0, 0, w, w);
     const d = img.data;
@@ -144,7 +144,8 @@ function matTextures() {
     g.putImageData(img, 0, 0);
     const vg = g.createRadialGradient(w / 2, w / 2, w * 0.1, w / 2, w / 2, w * 0.75);
     vg.addColorStop(0, 'rgba(255,255,255,0.03)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    vg.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.8)');
     g.fillStyle = vg;
     g.fillRect(0, 0, w, w);
     // border band and stitching
@@ -384,14 +385,14 @@ function buildStage() {
   loadEnvironment(renderer, HDRI_URL).then(function (tex) {
     if (!tex) return;
     scene.environment = tex;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.3;
   });
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
   /* lights: one strong top spot, a cool rim from behind, faint corner colours, almost no fill */
   scene.add(new THREE.HemisphereLight('#4a5672', '#0d0b0a', 0.12));
-  const key = new THREE.SpotLight('#fff1dc', 700, 16, 0.44, 0.5, 1.4);
+  const key = new THREE.SpotLight('#fff1dc', 520, 16, 0.31, 0.6, 1.4);
   key.position.set(0.3, 8.2, 0.6);
   key.target.position.set(0, 0, 0);
   key.castShadow = true;
@@ -425,7 +426,7 @@ function buildStage() {
   /* the ring */
   const ring = new THREE.Group();
   const mat = matTextures();
-  const top = new THREE.MeshStandardMaterial({ map: mat.color, roughnessMap: mat.rough, roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
+  const top = new THREE.MeshStandardMaterial({ map: mat.color, roughnessMap: mat.rough, roughness: 0.95, metalness: 0, envMapIntensity: 0.12, color: new THREE.Color(0.5, 0.5, 0.52) });
   const apronMat = new THREE.MeshStandardMaterial({ map: apronTexture(), roughness: 0.7, metalness: 0.1 });
   const side = new THREE.MeshStandardMaterial({ color: '#101218', roughness: 0.8 });
   const platform = new THREE.Mesh(new THREE.BoxGeometry(RING_HALF * 2 + 0.6, 0.75, RING_HALF * 2 + 0.6),
@@ -668,7 +669,7 @@ function buildStage() {
   /* post-processing */
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.25, 5.0);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.2, 9.0);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const finish = new ShaderPass(FinishShader);
@@ -962,7 +963,7 @@ function burst(at, dir, blocked, big) {
     const sp = (blocked ? 2 : 3.5) + Math.random() * (big ? 5 : 3);
     p.v.set(dir * (0.4 + Math.random()) * sp * 0.6, (Math.random() - 0.2) * sp * 0.7, (Math.random() - 0.5) * sp * 0.8);
     p.max = p.life = 0.18 + Math.random() * 0.32;
-    p.c.set(cols[made % cols.length]).multiplyScalar(9);
+    p.c.set(cols[made % cols.length]).multiplyScalar(14);
     made++;
   }
   s.flash.position.copy(at);
