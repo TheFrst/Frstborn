@@ -234,7 +234,7 @@ function ledTexture() {
   const t = canvasTex(1024, 64, function (g, w, h) {
     g.fillStyle = '#05060a';
     g.fillRect(0, 0, w, h);
-    const items = [['FIGHTTGTHR', '#2ee6c5'], ['STEEL FIGHTERS', '#ff7a1a'], ['MADE BY THEFRST', BRAND_VIOLET], ['ROBOT BOXING LEAGUE', '#f2f2f5']];
+    const items = [['FIGHTTGTHR', '#a586ff'], ['STEEL FIGHTERS', '#ff7a1a'], ['MADE BY THEFRST', BRAND_VIOLET], ['ROBOT BOXING LEAGUE', '#f2f2f5']];
     g.font = '900 38px system-ui, sans-serif';
     g.textBaseline = 'middle';
     let x = 16;
@@ -906,7 +906,7 @@ function smallSparks(at) {
 function burst(at, dir, blocked, big) {
   const s = stage;
   const n = blocked ? 12 : big ? 40 : 22;
-  const cols = blocked ? ['#cfeaff', '#7fd8ff', '#2ee6c5'] : ['#ffe08a', '#ffb020', '#ff7a1a', '#fff6d0'];
+  const cols = blocked ? ['#e6ecff', '#c9bcff', '#a586ff'] : ['#ffe08a', '#ffb020', '#ff7a1a', '#fff6d0'];
   let made = 0;
   for (let i = 0; i < s.sparks.length && made < n; i++) {
     const p = s.sparks[i];
@@ -919,7 +919,7 @@ function burst(at, dir, blocked, big) {
     made++;
   }
   s.flash.position.copy(at);
-  s.flash.color.set(blocked ? '#9fdcff' : '#ffc46b');
+  s.flash.color.set(blocked ? '#c9bcff' : '#ffc46b');
   s.flash.intensity = blocked ? 8 : big ? 34 : 18;
 }
 

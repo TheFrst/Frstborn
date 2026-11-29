@@ -62,7 +62,7 @@ function start(gltf) {
   key.shadow.normalBias = 0.02;
   const fill = new THREE.DirectionalLight('#cfe0ff', 1.2);
   fill.position.set(-3, 2, 2);
-  const rim = new THREE.SpotLight('#2ee6c5', 40, 10, 0.7, 0.6, 1.5);
+  const rim = new THREE.SpotLight('#a586ff', 40, 10, 0.7, 0.6, 1.5);
   rim.position.set(-1.2, 3.2, -2.8);
   rim.target.position.set(0, 1, 0);
   scene.add(key, fill, rim, rim.target);
@@ -71,7 +71,7 @@ function start(gltf) {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(1.5, 48), new THREE.ShadowMaterial({ opacity: 0.45 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  const ringMat = new THREE.MeshBasicMaterial({ color: '#2ee6c5', transparent: true, opacity: 0.55 });
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#7c4dff', transparent: true, opacity: 0.6 });
   const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.82, 0.88, 64), ringMat);
   ringMesh.rotation.x = -Math.PI / 2;
   ringMesh.position.y = 0.004;
@@ -114,7 +114,7 @@ function start(gltf) {
     lastKey = keyNow;
     robot.setParts(partsFor(d));
     robot.setPaint(paint.main, paint.glow);
-    if (paint.glow) { ringMat.color.set(paint.glow); rim.color.set(paint.glow); }
+    // the floor ring and rim stay in the UI accent (Orbit Violet); the glow colour shows in the robot's eyes
   }
   applyDesign();
   window.addEventListener('sf:design', applyDesign);
