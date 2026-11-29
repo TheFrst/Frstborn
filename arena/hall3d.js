@@ -8,7 +8,7 @@
  * buildHall(scene, { led, hazeCone, violet }) -> { update(dt, t, excite), setQuality(level), setLive(on),
  *                                                  screens, screenTarget, cameraLimit }
  */
-import { THREE } from '../lib/sf3d.js';
+import { THREE, loadTemplate } from '../lib/sf3d.js';
 import { mergeGeometries } from '../lib/three-0.170.0/BufferGeometryUtils.js';
 
 const FLOOR_Y = -0.75;
@@ -29,13 +29,39 @@ function rand(seed) {
 
 /* ---------- one spectator: seated from the hips up, facing local +z, arms tagged so the shader can raise them ---------- */
 
+// tags one part of a spectator: arm = 0 (body), 1 (left arm) or -1 (right arm); pivot = that arm's shoulder;
+// gain = how much of the full cheer swing this arm does (arms that are already up only wave)
+function tagPart(geo, arm, pivot, gain) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const n = g.attributes.position.count;
+  const piv = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { piv[i * 3] = pivot.x; piv[i * 3 + 1] = pivot.y; piv[i * 3 + 2] = pivot.z; }
+  g.setAttribute('aArm', new THREE.BufferAttribute(new Float32Array(n).fill(arm), 1));
+  g.setAttribute('aPivot', new THREE.BufferAttribute(piv, 3));
+  g.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(gain), 1));
+  Object.keys(g.attributes).forEach(function (k) {
+    if (['position', 'normal', 'aArm', 'aPivot', 'aGain'].indexOf(k) === -1) g.deleteAttribute(k);
+  });
+  return g;
+}
+
+// a spectator from crowd-people.glb: a root with a body and two arms that hang from their shoulder pivots
+function spectatorGeometry(rootNode, gain) {
+  const parts = [];
+  rootNode.children.forEach(function (child) {
+    if (!child.isMesh) return;
+    const isArm = /_arm_(L|R)$/.exec(child.name);
+    const g = child.geometry.clone();
+    g.translate(child.position.x, child.position.y, child.position.z);
+    parts.push(tagPart(g, isArm ? (isArm[1] === 'L' ? 1 : -1) : 0, isArm ? child.position : new THREE.Vector3(0, 0.5, 0), gain));
+  });
+  return parts.length ? mergeGeometries(parts) : null;
+}
+
 function personGeometry() {
   const parts = [];
   function part(geo, arm) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    const tag = new Float32Array(g.attributes.position.count).fill(arm);
-    g.setAttribute('aArm', new THREE.BufferAttribute(tag, 1));
-    parts.push(g);
+    parts.push(tagPart(geo, arm, new THREE.Vector3(arm * 0.235, 0.62, 0.02), 1));
   }
   // rounded shapes with smooth normals (about 85 triangles): shoulders wider than the waist, a round head, thin arms
   const torso = new THREE.CylinderGeometry(0.2, 0.15, 0.52, 7, 1, false);
@@ -62,6 +88,8 @@ function crowdMaterial(uniforms) {
     shader.vertexShader = [
       'attribute float aArm;',
       'attribute float aSeed;',
+      'attribute vec3 aPivot;',
+      'attribute float aGain;',
       'uniform float uTime;',
       'uniform float uCheer;',
       'uniform float uFlash;',
@@ -73,12 +101,12 @@ function crowdMaterial(uniforms) {
       'float sfPh = uTime * (2.4 + aSeed * 2.2) + aSeed * 40.0;',
       'float sfAmt = clamp(uCheer * 1.5 - aSeed * 0.75 + 0.1 * sin(uTime * 0.35 + aSeed * 23.0), 0.0, 1.0);',
       'if (abs(aArm) > 0.5) {',
-      '  float sfAng = sfAmt * (2.3 + 0.45 * sin(sfPh * 1.3 + aArm));',
-      '  vec3 sfP = vec3(transformed.x, transformed.y - 0.62, transformed.z);',
+      '  float sfAng = sfAmt * aGain * (2.3 + 0.45 * sin(sfPh * 1.3 + aArm));',
+      '  vec3 sfP = transformed - aPivot;',
       '  float sfC = cos(sfAng);',
       '  float sfS = sin(sfAng);',
       '  sfP = vec3(sfP.x, sfP.y * sfC + sfP.z * sfS, -sfP.y * sfS + sfP.z * sfC);',
-      '  transformed = vec3(sfP.x + aArm * 0.06 * sin(sfPh * 2.0) * sfAmt, sfP.y + 0.62, sfP.z);',
+      '  transformed = sfP + aPivot + vec3(aArm * 0.06 * sin(sfPh * 2.0) * sfAmt, 0.0, 0.0);',
       '}',
       'transformed.y += abs(sin(sfPh)) * 0.1 * sfAmt;',
       'transformed.x += 0.015 * sin(sfPh * 0.4);',
@@ -95,7 +123,7 @@ function crowdMaterial(uniforms) {
     shader.fragmentShader = 'varying vec3 vCrowdLight;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vCrowdLight;');
   };
-  mat.customProgramCacheKey = function () { return 'sf-crowd-v3'; };
+  mat.customProgramCacheKey = function () { return 'sf-crowd-v4'; };
   return mat;
 }
 
@@ -267,17 +295,13 @@ export function buildHall(scene, opts) {
     const t = seats[i]; seats[i] = seats[j]; seats[j] = t;
   }
   const N = seats.length;
-  const geo = personGeometry();
-  const seed = new Float32Array(N);
-  const crowd = new THREE.InstancedMesh(geo, crowdMaterial(uniforms), N);
   const palette = ['#3a3d48', '#4a4e5c', '#555a66', '#5f5a66', '#6e5a56', '#56685f', '#44566e', '#756550', '#62676f', '#4d5468'];
   const bright = ['#8d9098', '#8a6a56', '#62788f', '#9a5a2a', '#6a55a8', '#9a9aa0', '#8a4444'];
-  const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const pos = new THREE.Vector3();
   const sc = new THREE.Vector3();
-  const col = new THREE.Color();
+  const people = [];
   const flashSeats = [];
   for (let i = 0; i < N; i++) {
     const s = seats[i];
@@ -286,17 +310,55 @@ export function buildHall(scene, opts) {
     pos.set(s.x, s.y + (standing ? 0.3 : 0), s.z);
     q.setFromAxisAngle(up, Math.atan2(-Math.cos(s.a), -Math.sin(s.a)) + (R() - 0.5) * 0.35);
     sc.set(k, k * (0.94 + R() * 0.14), k);
-    m4.compose(pos, q, sc);
-    crowd.setMatrixAt(i, m4);
-    crowd.setColorAt(i, col.set(R() < 0.07 ? bright[(R() * bright.length) | 0] : palette[(R() * palette.length) | 0]));
-    seed[i] = R();
+    people.push({
+      m: new THREE.Matrix4().compose(pos, q, sc),
+      c: new THREE.Color(R() < 0.07 ? bright[(R() * bright.length) | 0] : palette[(R() * palette.length) | 0]),
+      seed: R(),
+      pick: R()
+    });
     if (i < 420) flashSeats.push(new THREE.Vector3(s.x, s.y + 0.75, s.z));
   }
-  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
-  crowd.frustumCulled = false;
-  crowd.instanceMatrix.needsUpdate = true;
-  if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
-  hall.add(crowd);
+  const crowdMat = crowdMaterial(uniforms);
+  let crowdMeshes = [];
+  let crowdShare = 1;
+  function crowdMesh(geo, list) {
+    const mesh = new THREE.InstancedMesh(geo, crowdMat, Math.max(1, list.length));
+    const seed = new Float32Array(Math.max(1, list.length));
+    list.forEach(function (person, i) {
+      mesh.setMatrixAt(i, person.m);
+      mesh.setColorAt(i, person.c);
+      seed[i] = person.seed;
+    });
+    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.userData.full = list.length;
+    mesh.count = Math.floor(list.length * crowdShare);
+    hall.add(mesh);
+    return mesh;
+  }
+  // simple built-in spectators first; the modelled ones (4 poses, a 22 KB file) replace them as soon as they load
+  crowdMeshes = [crowdMesh(personGeometry(), people)];
+  loadTemplate('../assets/3d/crowd-people.glb').then(function (gltf) {
+    // [node, how far the arms swing when cheering, share of the crowd]
+    const variants = [['person_1_sit', 1, 0.55], ['person_3_clap', 0.35, 0.2], ['person_4_point', 0.3, 0.15], ['person_2_cheer', 0.12, 0.1]];
+    const geos = variants.map(function (v) {
+      const node = gltf.scene.getObjectByName(v[0]);
+      return node ? spectatorGeometry(node, v[1]) : null;
+    });
+    if (geos.some(function (g) { return !g; })) return;
+    const lists = variants.map(function () { return []; });
+    people.forEach(function (person) {
+      let r = person.pick;
+      let at = 0;
+      while (at < variants.length - 1 && r > variants[at][2]) { r -= variants[at][2]; at++; }
+      lists[at].push(person);
+    });
+    const old = crowdMeshes;
+    crowdMeshes = geos.map(function (g, i) { return crowdMesh(g, lists[i]); });
+    old.forEach(function (m) { hall.remove(m); m.geometry.dispose(); });
+  }).catch(function () { /* the simple spectators stay */ });
   // a cool top light, so heads and shoulders read as silhouettes
   const house = new THREE.DirectionalLight('#6f86c4', 0.35);
   house.position.set(0, 14, 0);
@@ -401,7 +463,8 @@ export function buildHall(scene, opts) {
   }
 
   function setQuality(level) {
-    crowd.count = Math.max(100, Math.floor(N * (CROWD_SHARE[level] || 1)));
+    crowdShare = CROWD_SHARE[level] || 1;
+    crowdMeshes.forEach(function (m) { m.count = Math.floor(m.userData.full * crowdShare); });
   }
 
   // the screens show the live feed (rendered by stage3d into screenTarget) or the logo

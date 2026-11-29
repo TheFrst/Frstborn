@@ -60,7 +60,8 @@ const isPhone = (function () {
 
 let template = null;
 let batteredTex = null;
-const USE_BATTERED = false;      // needs a battered set that matches the PBR maps (asked from the Blender worker)
+const USE_BATTERED = true;       // the dented, scorched set that matches the PBR maps
+let batteredAsked = false;
 let hiresTex = null;
 const HDRI_URL = '../assets/3d/env/crossfit_gym_1k.hdr';       // Poly Haven "Crossfit Gym", CC0
 const MAX_DEBRIS = 24;
@@ -75,7 +76,6 @@ function load() {
   if (!webglOK()) { failed = true; return; }
   if (template || failed) return;
   loadBestTemplate(MODEL_URLS).then(function (g) { template = g; }).catch(function () { failed = true; });
-  if (USE_BATTERED) loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });   // not downloaded while it's off
 }
 
 /* ---------- textures drawn in code ---------- */
@@ -948,6 +948,11 @@ function pieceFor(move, hitSide) {
 function wear(node, f, dt) {
   if (node.isBag || !f.maxIntegrity) return;
   const health = f.integrity / f.maxIntegrity;
+  // the battered textures download only once a robot is getting hurt (saves data when a fight is short)
+  if (USE_BATTERED && !batteredAsked && health < 0.62) {
+    batteredAsked = true;
+    loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });
+  }
   if (batteredTex && USE_BATTERED) node.setBattered(batteredTex, health < 0.5 || node.partsLeft().length < Object.keys(node.parts).length - 2);
   node.smokeT = (node.smokeT || 0) - dt;
   if (health < 0.35 && node.smokeT <= 0) {
