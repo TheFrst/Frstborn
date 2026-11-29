@@ -91,8 +91,30 @@
       format: 'frstborn-robot', version: 1, name: raw.name, number: raw.number, team: '',
       parts: parts, tune: tune, gear: raw.gear.slice(),
       paint: { main: raw.paint.main, glow: raw.paint.glow },
+      look: checkLook(raw.look),
       decals: ['number', 'bolt'], specs: {}, submission: null
     };
+  }
+
+  // The garage's look block (trim, wear, per-part colours). Optional: anything wrong falls back to the default.
+  function checkLook(raw) {
+    const out = { trim: '#9aa3ad', wear: 1, parts: {} };
+    const P = SF.PARTS || {};
+    if (!isObj(raw)) return out;
+    const trims = P.trims || [];
+    if (hasHex(trims, raw.trim)) out.trim = raw.trim;
+    if (Number.isInteger(raw.wear) && raw.wear >= 0 && raw.wear <= 3) out.wear = raw.wear;
+    if (isObj(raw.parts)) {
+      ['head', 'body', 'arms', 'legs'].forEach(function (slot) {
+        const o = raw.parts[slot];
+        if (!isObj(o)) return;
+        const c = {};
+        if (hasHex(P.paints, o.main)) c.main = o.main;
+        if (hasHex(trims, o.trim)) c.trim = o.trim;
+        if (c.main || c.trim) out.parts[slot] = c;
+      });
+    }
+    return out;
   }
 
   // Everything the arena needs about a robot, always worked out fresh with SF.calc.
@@ -166,7 +188,7 @@
     if (!d) return null;
     const file = {
       format: d.format, version: d.version, name: d.name, number: d.number, team: d.team,
-      parts: d.parts, tune: d.tune, gear: d.gear, paint: d.paint, decals: d.decals
+      parts: d.parts, tune: d.tune, gear: d.gear, paint: d.paint, look: d.look, decals: d.decals
     };
     return CODE_PREFIX + toBase64Url(JSON.stringify(file));
   }

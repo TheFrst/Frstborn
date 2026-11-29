@@ -10,7 +10,7 @@ import { OrbitControls } from '../lib/three-0.170.0/OrbitControls.js';
 import { RoomEnvironment } from '../lib/three-0.170.0/RoomEnvironment.js';
 
 const SF = window.SF = window.SF || {};
-const MODEL_URLS = ['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
+const MODEL_URLS = ['../assets/3d/steel-fighter-kit.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
 
 function webglOK() {
   try {
@@ -115,11 +115,12 @@ function start(gltf) {
     if (!d) return;
     const paint = d.paint || {};
     const parts = d.parts || {};
-    const keyNow = [paint.main, paint.glow, parts.head, parts.body, parts.arms, parts.legs].join('|');
+    const keyNow = JSON.stringify([paint, parts, d.look || null]);
     if (keyNow === lastKey) return;
     lastKey = keyNow;
-    robot.setParts(partsFor(d));
-    robot.setPaint(paint.main, paint.glow);
+    const P = partsFor(d);
+    robot.setParts(P);
+    robot.applyLook(d, P);
     // the floor ring and rim stay in the UI accent (Orbit Violet); the glow colour shows in the robot's eyes
   }
   applyDesign();

@@ -19,7 +19,11 @@ import { mergeGeometries } from '../lib/three-0.170.0/BufferGeometryUtils.js';
 const SF = window.SF = window.SF || {};
 const arena = SF.arena = SF.arena || {};
 
-const MODEL_URLS = ['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
+// The arena uses the detailed v4 fighter (real PBR, knock-off plates) in the player's colours and wear.
+// The modular kit (the garage's part swaps) goes in here once it has the same detail + PBR pass: set ARENA_USE_KIT.
+const ARENA_USE_KIT = false;
+const MODEL_URLS = (ARENA_USE_KIT ? ['../assets/3d/steel-fighter-kit.glb'] : [])
+  .concat(['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb']);
 const PX = 0.005;                       // engine px -> metres
 const RING_HALF = 2.55;                 // posts / ropes
 const ROBOT_SCALE = 0.95;
@@ -795,9 +799,10 @@ function makeFighter(entry, side) {
   if (entry.dummy || !entry.design) return makeBag();
   const r = new Robot3D(template);
   r.setScale(ROBOT_SCALE);
-  r.setParts(partsFor(entry.design));
+  const parts = partsFor(entry.design);
+  r.setParts(parts);
   const paint = entry.design.paint || {};
-  r.setPaint(paint.main || (side === 'red' ? '#ff7a1a' : '#5c8fd6'), paint.glow);
+  r.applyLook(Object.assign({}, entry.design, { paint: { main: paint.main || (side === 'red' ? '#ff7a1a' : '#5c8fd6'), glow: paint.glow } }), parts);
   if (hiresTex && stage && stage.quality === 'high') r.setTextures(hiresTex);
   r.root.rotation.y = side === 'red' ? Math.PI / 2 : -Math.PI / 2;
   r.hitPulse = 0;
@@ -843,9 +848,25 @@ function updateSmoke(dt) {
   });
 }
 
+// kit robots have no named plates: they shed a chunk of armour in their own paint instead
+let chunkGeo = null;
+function chunkFor(node, name) {
+  if (!chunkGeo) chunkGeo = new THREE.BoxGeometry(0.16, 0.05, 0.12);
+  const mat = new THREE.MeshPhysicalMaterial({ color: node.uniforms.uPaint.value.clone(), metalness: 0.6, roughness: 0.45, clearcoat: 0.5 });
+  const m = new THREE.Mesh(chunkGeo, mat);
+  m.castShadow = true;
+  m.scale.set(0.7 + Math.random() * 0.8, 1, 0.7 + Math.random() * 0.8);
+  const g = new THREE.Group();
+  g.add(m);
+  const where = name.indexOf('shoulder') !== -1 ? (name.slice(-1) === 'L' ? 'shoulderL' : 'shoulderR') : name.indexOf('shin') !== -1 ? 'hips' : 'neck';
+  node.jointWorld(where, g.position);
+  node.chunks = (node.chunks || 0) + 1;
+  return node.chunks > 10 ? null : g;
+}
+
 function throwPiece(node, name, dirX, dirZ, power) {
   if (!fight || fight.debris.length >= MAX_DEBRIS) return;
-  const piece = node.knockOff(name);
+  const piece = node.isKit ? chunkFor(node, name) : node.knockOff(name);
   if (!piece) return;
   stage.scene.add(piece);
   const sp = 1.6 + Math.random() * 1.4;
@@ -1379,7 +1400,8 @@ function onEvent(e, st) {
       const l = Math.hypot(dx, dz) || 1;
       loser.hitImpulse(dx / l, dz / l, 1.5, true);
       // heavy destruction: the remaining plates fly off with sparks and a burst of smoke
-      const left = loser.partsLeft().filter(function (n) { return n.indexOf('shin') === -1 || Math.random() < 0.5; });
+      const left = loser.isKit ? ['part_helmet', 'part_shoulder_L', 'part_shoulder_R', 'part_chest_L', 'part_shin_R'] :
+        loser.partsLeft().filter(function (n) { return n.indexOf('shin') === -1 || Math.random() < 0.5; });
       left.sort(function () { return Math.random() - 0.5; }).slice(0, 5).forEach(function (n) { throwPiece(loser, n, dx / l, dz / l, 1.5); });
       const at = loser.jointWorld('neck', new THREE.Vector3());
       for (let i = 0; i < 10; i++) puff(at, 2, true);
@@ -1409,7 +1431,10 @@ function stop() {
   stage.smoke.forEach(function (p) { p.life = 0; p.s.visible = false; });
   fight.debris.forEach(function (d) {
     if (d.o.parent) d.o.parent.remove(d.o);
-    d.o.traverse(function (m) { if (m.geometry) m.geometry.dispose(); });
+    d.o.traverse(function (m) {
+      if (m.geometry && m.geometry !== chunkGeo) m.geometry.dispose();
+      if (m.material && m.material.isMeshPhysicalMaterial && !m.material.name) m.material.dispose();
+    });
   });
   fight = null;
 }

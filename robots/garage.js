@@ -84,10 +84,38 @@
       tune: { motor: 0, gearRatio: 0, plating_mm: 6, stance: 0 },
       gear: [],
       paint: { main: '#ff7a1a', glow: '#2ee6c5' },
+      // look: trim colour, wear level, and per-part colour overrides for the 3D kit (looks only, no stats)
+      look: { trim: '#9aa3ad', wear: 1, parts: {} },
       decals: ['number', 'bolt'],
       specs: {},
       submission: null
     };
+  }
+
+  const LOOK_SLOTS = ['head', 'body', 'arms', 'legs'];
+
+  function cleanLook(raw, d) {
+    if (!isObj(raw)) return;
+    if (findColour(P.trims || [], raw.trim)) d.look.trim = raw.trim;
+    if (Number.isInteger(raw.wear) && raw.wear >= 0 && raw.wear <= 3) d.look.wear = raw.wear;
+    if (isObj(raw.parts)) {
+      LOOK_SLOTS.forEach(function (slot) {
+        const o = raw.parts[slot];
+        if (!isObj(o)) return;
+        const out = {};
+        if (findColour(P.paints, o.main)) out.main = o.main;
+        if (findColour(P.trims || [], o.trim)) out.trim = o.trim;
+        if (out.main || out.trim) d.look.parts[slot] = out;
+      });
+    }
+  }
+
+  function copyLook(look) {
+    const parts = {};
+    LOOK_SLOTS.forEach(function (slot) {
+      if (look.parts[slot]) parts[slot] = Object.assign({}, look.parts[slot]);
+    });
+    return { trim: look.trim, wear: look.wear, parts: parts };
   }
 
   function cleanName(value) {
@@ -129,6 +157,7 @@
       if (findColour(P.paints, raw.paint.main)) d.paint.main = raw.paint.main;
       if (findColour(P.glows, raw.paint.glow)) d.paint.glow = raw.paint.glow;
     }
+    cleanLook(raw.look, d);
     return d;
   }
 
@@ -146,6 +175,7 @@
       tune: { motor: d.tune.motor, gearRatio: d.tune.gearRatio, plating_mm: d.tune.plating_mm, stance: d.tune.stance },
       gear: d.gear.slice(),
       paint: { main: d.paint.main, glow: d.paint.glow },
+      look: copyLook(d.look),
       decals: ['number', 'bolt'],
       totals: {
         mass_kg: t.mass_kg, height_cm: t.height_cm, power_draw_w: t.power_draw_w,
@@ -512,7 +542,8 @@
     changed();
   }
 
-  function buildSwatches(title, list, field, isGlow) {
+  // a row of colour swatches driven by get/set functions
+  function swatchRow(title, list, get, set, isGlow) {
     ui.panel.appendChild(el('h3', 'panel-sub', title));
     const wrap = el('div', 'swatches');
     const buttons = list.map(function (colour) {
@@ -525,8 +556,8 @@
       btn.appendChild(dot);
       btn.appendChild(el('span', 'swatch-name', colour.name));
       btn.addEventListener('click', function () {
-        if (design.paint[field] === colour.hex) return;
-        design.paint[field] = colour.hex;
+        if (get() === colour.hex) return;
+        set(colour.hex);
         changed();
       });
       wrap.appendChild(btn);
@@ -534,15 +565,77 @@
     });
     ui.panel.appendChild(wrap);
     return function () {
-      buttons.forEach(function (item) { setPicked(item.btn, design.paint[field] === item.hex); });
+      const now = get();
+      buttons.forEach(function (item) { setPicked(item.btn, now === item.hex); });
     };
   }
 
+  let paintTarget = 'all';
+
   function buildPaintPanel() {
-    panelHead('Paint', 'Trim is bare metal');
-    const refreshMain = buildSwatches('Main colour', P.paints, 'main', false);
-    const refreshGlow = buildSwatches('LED glow', P.glows, 'glow', true);
-    refreshPanel = function () { refreshMain(); refreshGlow(); };
+    panelHead('Paint', 'Paint and finish per part');
+    // which part to paint: the whole robot, or one part
+    ui.panel.appendChild(el('h3', 'panel-sub', 'Paint which part'));
+    const targets = el('div', 'chip-row paint-targets');
+    const targetBtns = [['all', 'Whole robot'], ['head', 'Head'], ['body', 'Body'], ['arms', 'Arms'], ['legs', 'Legs']].map(function (t) {
+      const b = el('button', 'chip', t[1]);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () { paintTarget = t[0]; refreshPanel(); });
+      targets.appendChild(b);
+      return { id: t[0], btn: b };
+    });
+    ui.panel.appendChild(targets);
+
+    function part() { return design.look.parts[paintTarget] || {}; }
+    function setPart(key, hex) {
+      const cur = Object.assign({}, design.look.parts[paintTarget] || {});
+      cur[key] = hex;
+      design.look.parts[paintTarget] = cur;
+    }
+    const refreshMain = swatchRow('Main colour', P.paints,
+      function () { return paintTarget === 'all' ? design.paint.main : (part().main || design.paint.main); },
+      function (hex) {
+        if (paintTarget === 'all') {
+          design.paint.main = hex;
+          LOOK_SLOTS.forEach(function (s) { if (design.look.parts[s]) delete design.look.parts[s].main; });
+        } else setPart('main', hex);
+      }, false);
+    const refreshTrim = swatchRow('Trim', P.trims || [],
+      function () { return paintTarget === 'all' ? design.look.trim : (part().trim || design.look.trim); },
+      function (hex) {
+        if (paintTarget === 'all') {
+          design.look.trim = hex;
+          LOOK_SLOTS.forEach(function (s) { if (design.look.parts[s]) delete design.look.parts[s].trim; });
+        } else setPart('trim', hex);
+      }, false);
+    const refreshGlow = swatchRow('LED glow (whole robot)', P.glows,
+      function () { return design.paint.glow; }, function (hex) { design.paint.glow = hex; }, true);
+
+    // wear: how used it looks
+    ui.panel.appendChild(el('h3', 'panel-sub', 'Wear'));
+    const wears = el('div', 'chip-row wear-row');
+    const wearBtns = (P.wears || []).map(function (w) {
+      const b = el('button', 'chip', w.name);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () {
+        if (design.look.wear === w.id) return;
+        design.look.wear = w.id;
+        changed();
+      });
+      wears.appendChild(b);
+      return { id: w.id, btn: b };
+    });
+    ui.panel.appendChild(wears);
+
+    refreshPanel = function () {
+      targetBtns.forEach(function (t) { setPicked(t.btn, t.id === paintTarget); });
+      refreshMain();
+      refreshTrim();
+      refreshGlow();
+      wearBtns.forEach(function (w) { setPicked(w.btn, w.id === design.look.wear); });
+    };
   }
 
   function buildTunePanel() {
