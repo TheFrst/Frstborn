@@ -75,7 +75,7 @@ function load() {
   if (!webglOK()) { failed = true; return; }
   if (template || failed) return;
   loadBestTemplate(MODEL_URLS).then(function (g) { template = g; }).catch(function () { failed = true; });
-  loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });
+  if (USE_BATTERED) loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });   // not downloaded while it's off
 }
 
 /* ---------- textures drawn in code ---------- */

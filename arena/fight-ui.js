@@ -742,13 +742,34 @@
     if (run.s3 && arena.stage3d.floorBasis) basis = arena.stage3d.floorBasis();
     const move = basis
       ? { x: basis.rx * sx + basis.fx * sy, z: basis.rz * sx + basis.fz * sy }
-      : { x: sx, z: sy };
+      : towardOpponent(run.playerSide === 'red' ? sx : -sx);
     const press = run.queue.shift() || pad.press || null;
     const skill = run.skillPress;
     run.skillPress = null;
     const input = { move: move, block: held('block') || pad.block, press: press, skill: skill };
     const out = {};
     out[run.playerSide] = input;
+    return out;
+  }
+
+  // 2D fallback: a step toward (+) or away from (-) the other robot
+  function towardOpponent(amount) {
+    const st = run.engine.state();
+    const me = st[run.playerSide];
+    const op = st[run.playerSide === 'red' ? 'blue' : 'red'];
+    const dx = op.x - me.x;
+    const dz = (op.z || 0) - (me.z || 0);
+    const d = Math.hypot(dx, dz) || 1;
+    return { x: dx / d * amount, z: dz / d * amount };
+  }
+
+  // 2D fallback: the same fight seen from the side: red on the left, blue on the right, the true gap between them
+  function flat2d(st) {
+    const d = Math.hypot(st.blue.x - st.red.x, (st.blue.z || 0) - (st.red.z || 0));
+    const mid = Math.max(110 + d / 2, Math.min(890 - d / 2, (st.red.x + st.blue.x) / 2));
+    const out = Object.assign({}, st);
+    out.red = Object.assign({}, st.red, { x: mid - d / 2 });
+    out.blue = Object.assign({}, st.blue, { x: mid + d / 2 });
     return out;
   }
 
@@ -1505,10 +1526,10 @@
       while (run.acc >= STEP_MS) {
         run.acc -= STEP_MS;
         const events = run.engine.step(playerInputs());
-        if (events.length) handleEvents(events, run.engine.state());
+        if (events.length) handleEvents(events, run.s3 ? run.engine.state() : flat2d(run.engine.state()));
       }
     }
-    const st = run.engine.state();
+    const st = run.s3 ? run.engine.state() : flat2d(run.engine.state());
     if (run.s3) {
       arena.stage3d.render(st, dt, run.paused || run.tutorial);
     } else {
