@@ -5,12 +5,12 @@
  * body width, head size). Saves and the design file are untouched: this only reads SF.garageDesign().
  * No WebGL, or the model can't load: the drawn picture simply stays.
  */
-import { THREE, loadBestTemplate, Robot3D } from '../lib/sf3d.js';
+import { THREE, loadBestTemplate, loadEnvironment, Robot3D } from '../lib/sf3d.js';
 import { OrbitControls } from '../lib/three-0.170.0/OrbitControls.js';
 import { RoomEnvironment } from '../lib/three-0.170.0/RoomEnvironment.js';
 
 const SF = window.SF = window.SF || {};
-const MODEL_URLS = ['../assets/3d/steel-fighter-v4-game.glb'];
+const MODEL_URLS = ['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
 
 function webglOK() {
   try {
@@ -49,6 +49,12 @@ function start(gltf) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 1.0;
   pmrem.dispose();
+  // the real HDRI for metal reflections (Poly Haven "Crossfit Gym", CC0); the room above is the fallback
+  loadEnvironment(renderer, '../assets/3d/env/crossfit_gym_1k.hdr').then(function (tex) {
+    if (!tex) return;
+    scene.environment = tex;
+    scene.environmentIntensity = 0.8;
+  });
 
   // studio lights: key, fill, a coloured rim from behind, soft sky
   scene.add(new THREE.HemisphereLight('#c8d6f0', '#2a2018', 1.0));

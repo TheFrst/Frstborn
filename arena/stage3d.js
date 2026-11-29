@@ -8,7 +8,7 @@
  * Look: a dark hall, one hard spotlight over the ring with haze in its cone, a cool rim light, a dark studio
  * environment for metal reflections, ACES tone mapping, bloom on eyes and sparks, a light vignette and film grain.
  */
-import { THREE, loadBestTemplate, loadBattered, Robot3D } from '../lib/sf3d.js';
+import { THREE, loadBestTemplate, loadBattered, loadEnvironment, loadHiRes, Robot3D } from '../lib/sf3d.js';
 import { EffectComposer } from '../lib/three-0.170.0/EffectComposer.js';
 import { RenderPass } from '../lib/three-0.170.0/RenderPass.js';
 import { UnrealBloomPass } from '../lib/three-0.170.0/UnrealBloomPass.js';
@@ -56,6 +56,8 @@ const isPhone = (function () {
 
 let template = null;
 let batteredTex = null;
+let hiresTex = null;
+const HDRI_URL = '../assets/3d/env/crossfit_gym_1k.hdr';       // Poly Haven "Crossfit Gym", CC0
 const MAX_DEBRIS = 24;
 const MAX_SMOKE = 90;
 let failed = false;
@@ -372,8 +374,14 @@ function buildStage() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#030407');
   scene.fog = new THREE.FogExp2('#05060a', 0.055);
+  // reflections: the dark studio at first, then the real HDRI (kept low, so the hall stays dark)
   scene.environment = darkEnvironment(renderer);
-  scene.environmentIntensity = 1.3;
+  scene.environmentIntensity = 1.0;
+  loadEnvironment(renderer, HDRI_URL).then(function (tex) {
+    if (!tex) return;
+    scene.environment = tex;
+    scene.environmentIntensity = 0.42;
+  });
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
@@ -790,6 +798,7 @@ function makeFighter(entry, side) {
   r.setParts(partsFor(entry.design));
   const paint = entry.design.paint || {};
   r.setPaint(paint.main || (side === 'red' ? '#ff7a1a' : '#5c8fd6'), paint.glow);
+  if (hiresTex && stage && stage.quality === 'high') r.setTextures(hiresTex);
   r.root.rotation.y = side === 'red' ? Math.PI / 2 : -Math.PI / 2;
   r.hitPulse = 0;
   // the corner colour lives in a rim light behind the robot, not in its paint
@@ -1200,6 +1209,13 @@ function start(wrap, opts) {
   stage.perf.acc = 0;
   stage.perf.frames = 0;
   applyQuality(startQuality());
+  // laptops on High get the 2k texture set
+  if (stage.quality === 'high' && !isPhone) {
+    loadHiRes('../assets/3d/tex2k/').then(function (t) {
+      hiresTex = t;
+      if (t && fight) ['red', 'blue'].forEach(function (sd) { if (fight[sd].setTextures) fight[sd].setTextures(t); });
+    });
+  }
   window.addEventListener('resize', measure);
   return true;
 }
