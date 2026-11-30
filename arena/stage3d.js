@@ -19,11 +19,12 @@ import { buildHall } from './hall3d.js';
 const SF = window.SF = window.SF || {};
 const arena = SF.arena = SF.arena || {};
 
-// The arena uses the detailed v4 fighter (real PBR, knock-off plates) in the player's colours and wear.
+// The arena uses the v5 hero fighter when its file is there, else the v4 fighter (real PBR, knock-off plates), in the
+// player's colours and wear. The other three v5 robots (brawler, speed, tank) get picked per build style once they land.
 // The modular kit (the garage's part swaps) goes in here once it has the same detail + PBR pass: set ARENA_USE_KIT.
 const ARENA_USE_KIT = false;
 const MODEL_URLS = (ARENA_USE_KIT ? ['../assets/3d/steel-fighter-kit.glb'] : [])
-  .concat(['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb']);
+  .concat(['../assets/3d/v5/steel-fighter-v5-hero.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb']);
 const PX = 0.005;                       // engine px -> metres
 const RING_HALF = 2.55;                 // posts / ropes
 const ROBOT_SCALE = 0.95;
@@ -949,7 +950,7 @@ function wear(node, f, dt) {
   if (node.isBag || !f.maxIntegrity) return;
   const health = f.integrity / f.maxIntegrity;
   // the battered textures download only once a robot is getting hurt (saves data when a fight is short)
-  if (USE_BATTERED && !batteredAsked && health < 0.62) {
+  if (USE_BATTERED && !batteredAsked && health < 0.62 && node.modelTag === 'v4') {
     batteredAsked = true;
     loadBattered('../assets/3d/').then(function (t) { batteredTex = t; });
   }
@@ -1415,7 +1416,7 @@ function start(wrap, opts) {
   stage.perf.frames = 0;
   applyQuality(startQuality());
   // laptops on High get the 2k texture set
-  if (stage.quality === 'high' && !isPhone) {
+  if (stage.quality === 'high' && !isPhone && template && template.userData.sfModel === 'v4') {
     loadHiRes('../assets/3d/tex2k/').then(function (t) {
       hiresTex = t;
       if (t && fight) ['red', 'blue'].forEach(function (sd) { if (fight[sd].setTextures) fight[sd].setTextures(t); });

@@ -22,6 +22,7 @@ if (svg) {
     poll: 1500,                                           // the garage may have changed the robot in another tab
     pauseWhen: function () { return document.body.classList.contains('in-fight'); },
     distance: 3.45,
+    fitHeight: 2,                                         // framed for a 2 m robot; taller ones still fit
     label: 'Your Steel Fighter in 3D. Drag to turn it.'
   });
 }

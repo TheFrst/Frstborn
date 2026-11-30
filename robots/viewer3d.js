@@ -4,7 +4,7 @@
  * nobody touches it. Paint, parts, trim and wear from the design change the 3D robot. It only reads the design.
  * No WebGL, or the model can't load: the drawn picture simply stays.
  *
- * mountViewer({ svg, getDesign, models, eventName, poll, pauseWhen, distance, label })
+ * mountViewer({ svg, getDesign, models, eventName, poll, pauseWhen, distance, fitHeight, label })
  */
 import { THREE, loadBestTemplate, loadEnvironment, Robot3D } from '../lib/sf3d.js';
 import { OrbitControls } from '../lib/three-0.170.0/OrbitControls.js';
@@ -12,7 +12,7 @@ import { RoomEnvironment } from '../lib/three-0.170.0/RoomEnvironment.js';
 
 const SF = window.SF = window.SF || {};
 const KIT_MODELS = ['../assets/3d/steel-fighter-kit.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
-export const FIGHTER_MODELS = ['../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
+export const FIGHTER_MODELS = ['../assets/3d/v5/steel-fighter-v5-hero.glb', '../assets/3d/steel-fighter-v4-anim.glb', '../assets/3d/steel-fighter-v4-game.glb'];
 
 function webglOK() {
   try {
@@ -110,6 +110,15 @@ function start(gltf, o) {
   controls.update();
 
   const robot = new Robot3D(gltf);
+  // fitHeight = the robot height this view was framed for. A taller robot (the v5 hero stands 2.25 m) keeps the
+  // same framing: camera and aim grow with its height.
+  const tall = o.fitHeight ? robot.height / o.fitHeight : 1;
+  if (tall > 1.02) {
+    camera.position.multiplyScalar(tall);
+    controls.target.y *= tall;
+    controls.maxDistance *= tall;
+    controls.update();
+  }
   scene.add(robot.root);
   let lastKey = '';
 
