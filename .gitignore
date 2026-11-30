@@ -12,6 +12,8 @@ media/
 # VP check 2026-11-29: source models, test robots and previews stay on the PC
 *.blend
 *.blend1
-assets/3d/v5/
+# v5 robots: only the four game files are published (maps are inside them); texture sheets, 2k copies and the clip table stay on the PC
+assets/3d/v5/*
+!assets/3d/v5/steel-fighter-v5-*.glb
 assets/3d/test-robot*
 previews/
