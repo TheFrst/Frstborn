@@ -322,6 +322,8 @@
     if (!opp) return false;
     weighCard($('weighin-red'), state.fighter, 'Red corner · You');
     weighCard($('weighin-blue'), opp.fighter, 'Blue corner');
+    // the 3D ring fetches both robots' models now, so they are in before the bell
+    if (arena.stage3d && arena.stage3d.preload) arena.stage3d.preload([state.fighter.design, opp.fighter.design]);
     $('weighin-level').textContent = 'Computer level ' + state.quick.level + ': ' + arena.ai.LEVELS[state.quick.level].name + '. 3 rounds of 60 seconds.';
     return true;
   }

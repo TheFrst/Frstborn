@@ -8,7 +8,7 @@
  * Look: a dark hall, one hard spotlight over the ring with haze in its cone, a cool rim light, a dark studio
  * environment for metal reflections, ACES tone mapping, bloom on eyes and sparks, a light vignette and film grain.
  */
-import { THREE, loadBestTemplate, loadBattered, loadEnvironment, loadHiRes, Robot3D } from '../lib/sf3d.js';
+import { THREE, loadTemplate, loadBestTemplate, loadBattered, loadEnvironment, loadHiRes, Robot3D, fighterStyle, fighterUrl } from '../lib/sf3d.js';
 import { EffectComposer } from '../lib/three-0.170.0/EffectComposer.js';
 import { RenderPass } from '../lib/three-0.170.0/RenderPass.js';
 import { UnrealBloomPass } from '../lib/three-0.170.0/UnrealBloomPass.js';
@@ -19,8 +19,9 @@ import { buildHall } from './hall3d.js';
 const SF = window.SF = window.SF || {};
 const arena = SF.arena = SF.arena || {};
 
-// The arena uses the v5 hero fighter when its file is there, else the v4 fighter (real PBR, knock-off plates), in the
-// player's colours and wear. The other three v5 robots (brawler, speed, tank) get picked per build style once they land.
+// The arena uses the v5 fighters when their files are there, else the v4 fighter (real PBR, knock-off plates), in the
+// player's colours and wear. The hero is the stand-in: it loads first, and a fighter whose own style (brawler, speed,
+// tank) has not finished loading when the fight starts walks in as the hero.
 // The modular kit (the garage's part swaps) goes in here once it has the same detail + PBR pass: set ARENA_USE_KIT.
 const ARENA_USE_KIT = false;
 const MODEL_URLS = (ARENA_USE_KIT ? ['../assets/3d/steel-fighter-kit.glb'] : [])
@@ -72,6 +73,23 @@ let enabled = readPref(PREF_KEY, 'on') !== 'off';
 let qualityPref = readPref(QUALITY_KEY, 'auto');
 let stage = null;        // the scene, built once
 let fight = null;        // the current fight's 3D bits
+
+// one robot file per build style, fetched the first time a fighter of that style is coming up
+const styleTemplates = {};
+const styleAsked = {};
+function preload(designs) {
+  if (failed || !webglOK()) return;
+  (designs || []).forEach(function (design) {
+    if (!design) return;
+    const style = fighterStyle(partsFor(design));
+    if (styleAsked[style]) return;
+    styleAsked[style] = true;
+    loadTemplate(fighterUrl(style)).then(function (g) { styleTemplates[style] = g; }).catch(function () { /* the stand-in fights */ });
+  });
+}
+function templateFor(design) {
+  return styleTemplates[fighterStyle(partsFor(design))] || template;
+}
 
 function load() {
   if (!webglOK()) { failed = true; return; }
@@ -752,7 +770,7 @@ function partsFor(design) {
 
 function makeFighter(entry, side) {
   if (entry.dummy || !entry.design) return makeBag();
-  const r = new Robot3D(template);
+  const r = new Robot3D(templateFor(entry.design));
   r.setScale(ROBOT_SCALE);
   const parts = partsFor(entry.design);
   r.setParts(parts);
@@ -1392,6 +1410,7 @@ function isReady() { return enabled && !!template && !failed; }
 
 function start(wrap, opts) {
   if (!isReady()) return false;
+  preload([opts && opts.red && opts.red.design, opts && opts.blue && opts.blue.design]);   // ready for the next fight at the latest
   try {
     if (!stage) stage = buildStage();
   } catch (e) {
@@ -1416,7 +1435,7 @@ function start(wrap, opts) {
   stage.perf.frames = 0;
   applyQuality(startQuality());
   // laptops on High get the 2k texture set
-  if (stage.quality === 'high' && !isPhone && template && template.userData.sfModel === 'v4') {
+  if (stage.quality === 'high' && !isPhone && [fight.red, fight.blue].some(function (n) { return n && n.modelTag === 'v4'; })) {
     loadHiRes('../assets/3d/tex2k/').then(function (t) {
       hiresTex = t;
       if (t && fight) ['red', 'blue'].forEach(function (sd) { if (fight[sd].setTextures) fight[sd].setTextures(t); });
@@ -1707,6 +1726,7 @@ arena.stage3d = {
   isEnabled: function () { return enabled; },
   isSupported: function () { return !failed && webglOK(); },
   start: start, render: render, onEvent: onEvent, stop: stop, setEnabled: setEnabled,
+  preload: preload,
   setQuality: setQuality,
   floorBasis: function () { return fight && fight.basis ? fight.basis : null; },
   timeScale: timeScale,
