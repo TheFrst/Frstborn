@@ -17,3 +17,6 @@ assets/3d/v5/*
 !assets/3d/v5/steel-fighter-v5-*.glb
 assets/3d/test-robot*
 previews/
+
+# battered 2k copies: nothing loads them yet (the game uses the 1k set), so they stay off the site
+assets/3d/tex2k/*battered*
